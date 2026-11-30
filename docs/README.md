@@ -15,7 +15,7 @@
 | 1 | [Core + simulator](phases/phase-1-core-simulator.md) | ✅ Done |
 | 2 | [Basic GUI](phases/phase-2-basic-gui.md) | ✅ Done |
 | 3 | [Firmware v2 (MakeCode)](phases/phase-3-firmware.md) | ✅ Done |
-| 4 | [USB serial transport](phases/phase-4-usb-serial.md) | ⏳ Coming soon |
+| 4 | [USB serial transport](phases/phase-4-usb-serial.md) | ✅ Done |
 | 5 | [Bluetooth transport](phases/phase-5-bluetooth.md) | ⏳ Coming soon |
 | 6 | [Polish](phases/phase-6-polish.md) | ⏳ Coming soon |
 | 7 | [Packaging](phases/phase-7-packaging.md) | ⏳ Coming soon |

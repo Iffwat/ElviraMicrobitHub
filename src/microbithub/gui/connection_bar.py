@@ -5,12 +5,20 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtCore import Signal as QtSignal
 from PySide6.QtGui import QStandardItemModel
-from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QToolButton,
+    QWidget,
+)
 
 from ..core.session import SessionState
 
 #: Transports that are planned but not implemented yet (shown greyed out).
-PLANNED_TRANSPORTS = ("USB serial (phase 4)", "Bluetooth (phase 5)")
+PLANNED_TRANSPORTS = ("Bluetooth (phase 5)",)
 
 _DOT = "●"
 _STATE_TEXT = {
@@ -33,14 +41,23 @@ _RESUME_STYLE = (
 
 class ConnectionBar(QFrame):
     connectRequested = QtSignal(str)  # transport name
+    devicesRequested = QtSignal(str)  # transport name: please call set_devices()
     disconnectRequested = QtSignal()
     estopRequested = QtSignal()
     resumeRequested = QtSignal()
 
-    def __init__(self, transports: list[str], parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        transports: list[str],
+        parent: QWidget | None = None,
+        *,
+        device_transports: set[str] | frozenset[str] = frozenset(),
+    ) -> None:
+        """``device_transports``: transports with a device to pick (e.g. a COM port)."""
         super().__init__(parent)
         self.state = SessionState.DISCONNECTED
         self.estopped = False
+        self.device_transports = set(device_transports)
 
         self.transport_box = QComboBox()
         self.transport_box.addItems(transports)
@@ -49,6 +66,14 @@ class ConnectionBar(QFrame):
             self.transport_box.addItem(name)
             if isinstance(model, QStandardItemModel):
                 model.item(self.transport_box.count() - 1).setEnabled(False)
+
+        self.device_label = QLabel("Device")
+        self.device_box = QComboBox()
+        self.device_box.setMinimumWidth(150)
+        self.refresh_button = QToolButton()
+        self.refresh_button.setText("⟳")
+        self.refresh_button.setToolTip("Look for connected devices again")
+        self.refresh_button.clicked.connect(self._request_devices)
 
         self.connect_button = QPushButton("Connect")
         self.connect_button.setMinimumWidth(100)
@@ -67,6 +92,9 @@ class ConnectionBar(QFrame):
         layout = QHBoxLayout(self)
         layout.addWidget(QLabel("Transport"))
         layout.addWidget(self.transport_box)
+        layout.addWidget(self.device_label)
+        layout.addWidget(self.device_box)
+        layout.addWidget(self.refresh_button)
         layout.addWidget(self.connect_button)
         layout.addSpacing(16)
         layout.addWidget(self.dot)
@@ -76,6 +104,46 @@ class ConnectionBar(QFrame):
         layout.addWidget(self.estop_button)
 
         self.set_state(SessionState.DISCONNECTED)
+        self.transport_box.currentTextChanged.connect(self._on_transport_changed)
+        self._update_device_widgets()
+
+    # ---------------------------------------------------------------- devices
+
+    def set_devices(self, devices: list[tuple[str, str]]) -> None:
+        """Fill the device list with ``(label, device id)`` pairs."""
+        previous = self.selected_device()
+        self.device_box.clear()
+        for label, device in devices:
+            self.device_box.addItem(label, device)
+        if not devices:
+            self.device_box.addItem("No micro:bit found", None)
+        index = self.device_box.findData(previous) if previous else -1
+        self.device_box.setCurrentIndex(max(index, 0))
+        self._update_device_widgets()
+
+    def selected_device(self) -> str | None:
+        return self.device_box.currentData() if self.device_box.count() else None
+
+    def _needs_device(self) -> bool:
+        return self.transport_box.currentText() in self.device_transports
+
+    def _on_transport_changed(self, name: str) -> None:
+        self._update_device_widgets()
+        if name in self.device_transports:
+            self.devicesRequested.emit(name)
+
+    def _request_devices(self) -> None:
+        self.devicesRequested.emit(self.transport_box.currentText())
+
+    def _update_device_widgets(self) -> None:
+        needs = self._needs_device()
+        for w in (self.device_label, self.device_box, self.refresh_button):
+            w.setVisible(needs)
+        idle = self.state is SessionState.DISCONNECTED
+        self.device_box.setEnabled(idle)
+        self.refresh_button.setEnabled(idle)
+        if idle:
+            self.connect_button.setEnabled(not needs or self.selected_device() is not None)
 
     # ---------------------------------------------------------------- updates
 
@@ -86,6 +154,8 @@ class ConnectionBar(QFrame):
         self.connect_button.setEnabled(not busy)
         self.connect_button.setText("Disconnect" if state is SessionState.READY else "Connect")
         self.status_label.setText(_STATE_TEXT[state])
+        if hasattr(self, "device_box"):
+            self._update_device_widgets()
         if state is SessionState.READY:
             self._set_dot("#27ae60")
         elif busy:
