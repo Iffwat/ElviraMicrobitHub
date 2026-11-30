@@ -242,7 +242,7 @@ def test_connection_bar_states():
     bar = ConnectionBar(["Simulator"])
     model = bar.transport_box.model()
     assert model.item(0).isEnabled()
-    assert not model.item(1).isEnabled()  # USB: planned
+    assert bar.transport_box.count() == 1  # nothing planned/greyed out any more
     assert not bar.estop_button.isEnabled()
 
     asked = []

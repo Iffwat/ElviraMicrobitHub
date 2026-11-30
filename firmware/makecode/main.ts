@@ -133,6 +133,8 @@ namespace microbithub {
     let hub: Hub
     let started: boolean
     let replyOverBle: boolean
+    /** Bytes received over BLE that don't end in a newline yet. */
+    let bleRx: Buffer
 
     // Pins and sensors linked to cards (parallel arrays: MakeCode has no Map).
     let pinCards: HubCard[]
@@ -320,6 +322,40 @@ namespace microbithub {
         theHub().handle(line, control.millis())
     }
 
+    /** Longest line kept while waiting for its newline (protects the heap). */
+    const MAX_LINE_BYTES = 256
+
+    /**
+     * Reads everything the BLE UART has buffered and handles each complete line.
+     * Lines are split here, on raw bytes, instead of with uartReadUntil: that
+     * mixes lines up when two of them arrive in one packet (measured: "HB:19
+"
+     * and "HB:99
+" came out as "HBHB..."), and a UTF-8 character split across
+     * two packets stays intact until its line is complete.
+     */
+    function pumpBle(): void {
+        const chunk = bluetooth.uartReadBuffer()
+        if (chunk.length == 0) return
+        let data = chunk
+        if (bleRx && bleRx.length > 0) {
+            data = pins.createBuffer(bleRx.length + chunk.length)
+            data.write(0, bleRx)
+            data.write(bleRx.length, chunk)
+        }
+        let start = 0
+        for (let i = 0; i < data.length; i++) {
+            if (data[i] == 10) {
+                let end = i
+                if (end > start && data[end - 1] == 13) end--  // tolerate CRLF
+                if (end > start) onLine(data.slice(start, end - start).toString(), true)
+                start = i + 1
+            }
+        }
+        bleRx = data.slice(start, data.length - start)
+        if (bleRx.length > MAX_LINE_BYTES) bleRx = pins.createBuffer(0)  // garbage, no newline
+    }
+
     // --------------------------------------------------------------- setup
 
     /**
@@ -342,11 +378,17 @@ namespace microbithub {
         })
 
         bluetooth.startUartService()
-        bluetooth.onUartDataReceived(serial.delimiters(Delimiters.NewLine), () => {
-            onLine(bluetooth.uartReadUntil(serial.delimiters(Delimiters.NewLine)), true)
-        })
+        // onUartDataReceived starts the service and makes the UART fire an event
+        // for every newline. It registers with "drop if busy", so it is replaced
+        // (same event, control.onEvent) by a queued handler that reads all
+        // buffered bytes and splits the lines itself (pumpBle). Measured with
+        // two lines per packet: 25 of 40 replies before, see phase 5 docs.
+        bluetooth.onUartDataReceived(serial.delimiters(Delimiters.NewLine), () => { })
+        control.onEvent(DAL.MICROBIT_ID_BLE_UART, DAL.MICROBIT_UART_S_EVT_DELIM_MATCH,
+            pumpBle, EventFlags.QueueIfBusy)
         bluetooth.onBluetoothDisconnected(() => {
             // The radio link is gone: stop now instead of waiting for the watchdog.
+            bleRx = pins.createBuffer(0)  // a half-received line must not prefix the next one
             if (replyOverBle) {
                 theHub().stopMotorsSilently()
                 replyOverBle = false

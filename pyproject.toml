@@ -9,12 +9,13 @@ description = "Python dashboard for controlling and monitoring a micro:bit + Mot
 readme = "README.md"
 requires-python = ">=3.12"
 # The core (protocol, session, simulator) uses only the standard library.
-# BLE / profile dependencies are added in their phases.
+# Profile dependencies are added in their phase.
 dependencies = [
     "PySide6>=6.7",
     "pyqtgraph>=0.13.7",
     "qasync>=0.27",
     "pyserial>=3.5",  # USB serial transport (phase 4)
+    "bleak>=1.0",  # Bluetooth transport (phase 5)
 ]
 
 [project.optional-dependencies]

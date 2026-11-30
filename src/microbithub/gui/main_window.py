@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Coroutine
+import inspect
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -14,6 +15,7 @@ from .. import __version__
 from ..core.model import CardType
 from ..core.session import DeviceSession, SessionState
 from ..transport.base import Transport
+from ..transport.ble import BleTransport, scan_microbits
 from ..transport.serial import SerialTransport, list_microbits
 from ..transport.sim import SimTransport
 from .bridge import SessionBridge
@@ -25,21 +27,37 @@ from .terminal import Terminal
 #: Creates a new transport for each connect. Transports listed in
 #: ``device_listers`` are called with the chosen device id, others with nothing.
 TransportFactory = Callable[..., Transport]
-#: Returns the devices to choose from as ``(label, device id)`` pairs.
-DeviceLister = Callable[[], list[tuple[str, str]]]
+#: Returns the devices to choose from as ``(label, device id)`` pairs, directly
+#: or as an awaitable (a Bluetooth scan takes seconds and runs in the background).
+DeviceList = list[tuple[str, str]]
+DeviceLister = Callable[[], DeviceList | Awaitable[DeviceList]]
 
 USB_SERIAL = "USB serial"
+BLUETOOTH = "Bluetooth"
+
+#: Auto-reconnect after an unexpected loss: attempts and seconds between them.
+#: A micro:bit advertises again ~3.5 s after a BLE disconnect, sometimes later.
+RECONNECT_ATTEMPTS = 20
+RECONNECT_DELAY = 3.0
+
+
+async def _scan_bluetooth() -> DeviceList:
+    return [(d.label, d.address) for d in await scan_microbits()]
 
 
 def default_transports() -> dict[str, TransportFactory]:
     return {
         "Simulator": lambda: SimTransport(latency=0.02),
         USB_SERIAL: lambda device: SerialTransport(device),
+        BLUETOOTH: lambda device: BleTransport(device),
     }
 
 
 def default_device_listers() -> dict[str, DeviceLister]:
-    return {USB_SERIAL: lambda: [(p.label, p.device) for p in list_microbits()]}
+    return {
+        USB_SERIAL: lambda: [(p.label, p.device) for p in list_microbits()],
+        BLUETOOTH: _scan_bluetooth,
+    }
 
 
 class MainWindow(QMainWindow):
@@ -49,7 +67,10 @@ class MainWindow(QMainWindow):
         transports: name -> factory creating a new transport for each connect.
             Defaults to the simulator and USB serial (Bluetooth arrives in phase 5).
         device_listers: name -> function listing the devices of that transport.
-            Defaults to the micro:bits on USB when ``transports`` is not given.
+            Defaults to micro:bits on USB and Bluetooth when ``transports`` is
+            not given.
+        auto_reconnect: after an unexpected loss of the link, try to connect
+            again (``reconnect_attempts`` times, ``reconnect_delay`` apart).
         session_options: extra keyword arguments for :class:`DeviceSession`
             (tests use shorter timeouts).
     """
@@ -59,6 +80,10 @@ class MainWindow(QMainWindow):
         transports: dict[str, TransportFactory] | None = None,
         session_options: dict[str, Any] | None = None,
         device_listers: dict[str, DeviceLister] | None = None,
+        *,
+        auto_reconnect: bool = True,
+        reconnect_attempts: int = RECONNECT_ATTEMPTS,
+        reconnect_delay: float = RECONNECT_DELAY,
     ) -> None:
         super().__init__()
         self.setWindowTitle("MicrobitHub")
@@ -71,6 +96,14 @@ class MainWindow(QMainWindow):
                 device_listers = default_device_listers()
         self.transports = transports
         self.device_listers = device_listers or {}
+        self.auto_reconnect = auto_reconnect
+        self.reconnect_attempts = reconnect_attempts
+        self.reconnect_delay = reconnect_delay
+        self._last_connect: tuple[str, Callable[[], Transport]] | None = None
+        self._user_disconnect = False
+        self._was_ready = False
+        self._reconnect_task: asyncio.Task | None = None
+        self._scan_task: asyncio.Task | None = None
         self.session_options = session_options or {}
         self.session: DeviceSession | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -134,6 +167,7 @@ class MainWindow(QMainWindow):
         bar, bridge = self.connection_bar, self.bridge
         bar.connectRequested.connect(self.request_connect)
         bar.devicesRequested.connect(self.refresh_devices)
+        bar.cancelReconnectRequested.connect(self.cancel_reconnect)
         bar.disconnectRequested.connect(self.request_disconnect)
         bar.estopRequested.connect(self.request_estop)
         bar.resumeRequested.connect(self.request_resume)
@@ -155,6 +189,7 @@ class MainWindow(QMainWindow):
     def request_connect(self, transport_name: str) -> None:
         if self.session is not None and self.session.state is not SessionState.DISCONNECTED:
             return
+        self.cancel_reconnect(quiet=True)
         factory = self.transports.get(transport_name)
         if factory is None:
             self.terminal.error(f"Transport {transport_name!r} is not available yet")
@@ -162,7 +197,7 @@ class MainWindow(QMainWindow):
         if transport_name in self.device_listers:
             device = self.connection_bar.selected_device()
             if device is None:
-                self.terminal.error("No micro:bit selected: plug one in and press ⟳")
+                self.terminal.error("No micro:bit selected: press ⟳ to look for one")
                 return
             name = f"{transport_name} ({device})"
             self.spawn(self.connect_device(name, lambda: factory(device)), "Connect")
@@ -174,11 +209,67 @@ class MainWindow(QMainWindow):
         if lister is None:
             return
         try:
-            devices = lister()
+            result = lister()
         except Exception as exc:  # noqa: BLE001 - shown to the user
             self.terminal.error(f"Could not list devices: {exc}")
+            result = []
+        if inspect.isawaitable(result):
+            if self._scan_task is not None and not self._scan_task.done():
+                return  # a scan is already running
+            self.connection_bar.set_scanning()
+            self._scan_task = self.spawn(self._finish_scan(transport_name, result), "Scan")
+            return
+        self.connection_bar.set_devices(result)
+
+    async def _finish_scan(self, transport_name: str, result: Awaitable[DeviceList]) -> None:
+        try:
+            devices = await result
+        except Exception as exc:  # noqa: BLE001 - e.g. Bluetooth switched off
+            self.terminal.error(f"Bluetooth scan failed: {exc}")
             devices = []
-        self.connection_bar.set_devices(devices)
+        if self.connection_bar.transport_box.currentText() == transport_name:
+            self.connection_bar.set_devices(devices)
+            if not devices:
+                self.terminal.warning(
+                    "No micro:bit found over Bluetooth (is it on, nearby and running the "
+                    "MicrobitHub firmware?)"
+                )
+        else:
+            self.connection_bar.scanning = False
+
+    # -------------------------------------------------------------- reconnect
+
+    def cancel_reconnect(self, quiet: bool = False) -> None:
+        task, self._reconnect_task = self._reconnect_task, None
+        if task is not None and not task.done():
+            task.cancel()
+            if not quiet:
+                self.terminal.info("Stopped reconnecting")
+        self.connection_bar.set_reconnecting(None)
+
+    def _start_reconnect(self) -> None:
+        if self._last_connect is None or self._reconnect_task is not None:
+            return
+        name, factory = self._last_connect
+        self._reconnect_task = self.spawn(self._reconnect_loop(name, factory), "Reconnect")
+
+    async def _reconnect_loop(self, name: str, factory: Callable[[], Transport]) -> None:
+        bar = self.connection_bar
+        try:
+            for attempt in range(1, self.reconnect_attempts + 1):
+                bar.set_reconnecting(f"Reconnecting… ({attempt}/{self.reconnect_attempts})")
+                await asyncio.sleep(self.reconnect_delay)
+                if await self.connect_device(name, factory, quiet=True):
+                    self.terminal.info("Reconnected")
+                    return
+            self.terminal.error(
+                f"Could not reconnect after {self.reconnect_attempts} attempts; "
+                "press Connect to try again"
+            )
+        finally:
+            if self._reconnect_task is asyncio.current_task():
+                self._reconnect_task = None
+            bar.set_reconnecting(None)
 
     def request_disconnect(self) -> None:
         self.spawn(self.disconnect_device(), "Disconnect")
@@ -197,16 +288,28 @@ class MainWindow(QMainWindow):
         self.terminal.info("Resume sent")
         self.spawn(session.resume(), "Resume")
 
-    async def connect_device(self, name: str, factory: TransportFactory) -> bool:
-        self.terminal.info(f"Connecting via {name}…")
+    async def connect_device(
+        self, name: str, factory: TransportFactory, *, quiet: bool = False
+    ) -> bool:
+        """Connect with a new transport from ``factory``.
+
+        ``quiet``: reconnect attempts log failures as one short line.
+        """
+        if not quiet:
+            self.terminal.info(f"Connecting via {name}…")
         try:
             session = DeviceSession(factory(), **self.session_options)
             self.session = session
             self.bridge.attach(session)
+            self._user_disconnect = False
             await session.connect()
         except Exception as exc:  # noqa: BLE001 - shown to the user
-            self.terminal.error(f"Connect failed: {exc}")
+            if quiet:
+                self.terminal.info(f"Not reachable yet: {exc}")
+            else:
+                self.terminal.error(f"Connect failed: {exc}")
             return False
+        self._last_connect = (name, factory)
         info = session.device_info
         if info is not None:
             self.terminal.info(
@@ -226,6 +329,7 @@ class MainWindow(QMainWindow):
                         await session.set_value(card.id, 0, wait_ack=False)
                     except Exception:  # noqa: BLE001 - disconnecting anyway
                         break
+        self._user_disconnect = True
         await session.disconnect()
         self.terminal.info("Disconnected")
 
@@ -251,7 +355,16 @@ class MainWindow(QMainWindow):
         self.spawn(session.set_value(card_id, value, wait_ack=wait_ack), f"Set {card_id}")
 
     def _on_state(self, state: SessionState) -> None:
+        lost = (
+            state is SessionState.DISCONNECTED
+            and self._was_ready
+            and not self._user_disconnect
+            and not self._closing
+        )
+        self._was_ready = state is SessionState.READY
         self.connection_bar.set_state(state)
+        if lost and self.auto_reconnect:
+            self._start_reconnect()
         self.grid.set_live(state is SessionState.READY)
         session = self.session
         if state is SessionState.READY and session is not None and session.device_info:
@@ -286,6 +399,9 @@ class MainWindow(QMainWindow):
         return self.grid.widgets[card_id]
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        self.cancel_reconnect(quiet=True)
+        if self._scan_task is not None:
+            self._scan_task.cancel()
         session = self.session
         if session is not None and session.state is not SessionState.DISCONNECTED:
             if not self._closing:
