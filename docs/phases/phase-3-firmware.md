@@ -1,6 +1,6 @@
 # Phase 3 — Firmware v2 (MakeCode extension)
 
-**Status:** ✅ Done. Compiles with MakeCode (CI), passes all conformance scenarios in the simulator and the Node harness, and passes the hardware check on a real micro:bit V2 (11 passed, 1 skipped).
+**Status:** ✅ Done. Compiles with MakeCode (CI), passes all conformance scenarios in the simulator and the Node harness, and passes the hardware check on a real micro:bit V2 on the robot (12 passed, 1 skipped).
 
 **micro:bit V2 only.** With Bluetooth, the V1 build was 15 KB too big for flash, so
 `pxt.json` sets `"disablesVariants": ["mbdal"]`.
@@ -39,10 +39,10 @@ the `send` function.
 |---------|---------|
 | Handshake | `HELLO:2` → `HELLO:2,MicrobitHub-<device name>,0.1.0` (the device name tells robots apart in a classroom) |
 | Sync | `CARD:` for every card in declaration order, current value as start, then `SYNCED:<n>` |
-| Set | Checksum optional. `ACK`, plus `VAL` with the stored value if it was clamped. `NAK` reasons: `UNKNOWN`, `READ_ONLY`, `ESTOP` (plus a `VAL` to correct the slider), `BAD_VALUE` |
+| Set | Checksum optional. `ACK`, plus `VAL` with the stored value if it was clamped. `NAK` reasons: `UNKNOWN`, `READ_ONLY`, `ESTOP` and `WATCHDOG` (each plus a `VAL` to correct the slider), `BAD_VALUE` |
 | Text | Unescaped on arrival; `TEXT_OUT` also logs `<id> received text: …` |
 | E-stop | `ESTOP`: running motors to 0 (`VAL` each), `EVT:ESTOP`; motor `SET`s refused until `RESUME`. Servos and outputs still work. |
-| Watchdog | Armed by the first `HB`. 1000 ms without `HB` → motors to 0, `EVT:WATCHDOG` (once until the next `HB`) |
+| Watchdog | Armed by the first `HB`. 1000 ms without `HB` → motors to 0, `EVT:WATCHDOG` (once until the next `HB`). Until that `HB`, motor `SET`s from the PC get `NAK:<id>,WATCHDOG`; servos, outputs and the robot's own program are not blocked. |
 | Streaming | 20 Hz, changes only, after `SYNC`. Analog input and gauge use a deadband of 5. |
 | Bad lines | `LOG:Rejected line: …`; device-to-PC messages sent to it: `LOG:Ignored <TAG>` |
 
@@ -125,15 +125,29 @@ about 1 second (watchdog). The `watchdog` scenario checks the same thing automat
 
 1. ~~Compile with MakeCode~~: done (`firmware-logic` and `firmware-makecode` CI jobs).
 2. ~~Hardware check tool~~: done (`microbithub.devtools.hwcheck`, `.hex` CI artifact).
-3. ~~Run it on a micro:bit V2~~: done on 2026-11-30, **11 passed, 0 failed, 1 skipped**
+3. ~~Run it on a micro:bit V2~~: done on 2026-11-30, **12 passed, 0 failed, 1 skipped** on the robot
    (the streaming scenario, which needs `!` steps).
 4. Phase 4 then connects to it from the GUI over USB.
 
-**Not covered by the hardware run** (the micro:bit was not on a Motion:bit):
-motors and servos physically moving, and the Bluetooth link. The protocol replies
-for them were checked; check the movement once the robot is assembled (step 4 above),
-and Bluetooth in phase 5.
+**Robot test (2026-11-30, micro:bit on the Motion:bit, motors on M1 and M3, no servo):**
+the hardware check passes (12 passed, 1 skipped), and M1 was watched driving forward,
+stopping, reversing, stopping instantly on `ESTOP`, and stopping by itself 1 s after the
+heartbeats stopped. Not covered yet: M3 and servos (the demo program has M1, M2 and S1),
+and the Bluetooth link (phase 5).
 
+### Bug found on the robot: motors restarted after the watchdog
+
+The first robot run accidentally sent a single heartbeat. The watchdog stopped M1 after
+1 s as designed, but it trips only once until the next `HB`, so later motor `SET`s were
+accepted and ran with **no heartbeat at all** until stopped by hand. A dashboard that
+freezes but keeps its serial port open could do the same.
+
+Fix (simulator and firmware): while the watchdog is tripped, motor `SET`s from the PC get
+`NAK:<id>,WATCHDOG` plus `VAL:<id>:0`, like during E-stop; the next `HB` clears it. Covered
+by the scenario *watchdog refuses motor commands until the next heartbeat*, and confirmed on
+the robot by replaying the original sequence (both later commands refused, M1 stayed still).
+
+### Bug found on hardware: module state was not initialized
 ### Bug found on hardware: module state was not initialized
 
 The first flash answered nothing on USB. Boot markers showed the program crashed

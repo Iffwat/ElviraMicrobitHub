@@ -138,6 +138,26 @@
 > HB:2
 < HB:2
 
+=== watchdog refuses motor commands until the next heartbeat
+> HB:1
+< HB:1
+>> SET:M1:150
+< ACK:M1
+~ 1200
+< VAL:M1:0
+< EVT:WATCHDOG
+>> SET:M1:100
+< NAK:M1,WATCHDOG
+< VAL:M1:0
+>> SET:S1:100
+< ACK:S1
+>> SET:D2:1
+< ACK:D2
+> HB:2
+< HB:2
+>> SET:M1:100
+< ACK:M1
+
 === sensors stream only after sync, with a deadband
 ! A1 500
 ~ 150
