@@ -140,7 +140,8 @@ Kept human-readable, like MakerLink, so it is easy to debug in a serial monitor.
 (accelerometer, compass, temperature, light level).
 
 ### Safety rules (on the micro:bit)
-1. No `HB` for **1000 ms** → all motors set to 0 and `EVT:WATCHDOG` sent.
+1. No `HB` for **1000 ms** → all motors set to 0 and `EVT:WATCHDOG` sent. Until the next
+   `HB`, motor `SET`s from the PC are refused with `NAK:<id>,WATCHDOG` (plus `VAL:<id>:0`).
 2. `ESTOP` overrides everything until `RESUME`.
 3. Servo limits are enforced on the micro:bit, not just in the GUI.
 

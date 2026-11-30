@@ -295,6 +295,13 @@ namespace microbithub {
                 this.reply("VAL:" + id + ":" + card.wireValue()) // correct the PC's slider
                 return
             }
+            if (this.watchdogTripped && card.type == MOTOR) {
+                // No heartbeat: motor commands stay refused until the next HB, so a
+                // stalled dashboard can't restart a motor after the watchdog stopped it.
+                this.reply("NAK:" + id + ",WATCHDOG")
+                this.reply("VAL:" + id + ":" + card.wireValue())
+                return
+            }
             if (card.isText()) {
                 // Like protocol.py, an integer-looking value is a number: "+5" -> "5".
                 card.text = isInteger(raw) ? "" + toInteger(raw) : unescape(raw)

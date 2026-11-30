@@ -101,7 +101,8 @@ Signals: `state_changed`, `cards_cleared`, `card_added`, `value_changed`,
 
 - 9 demo cards (`demo_cards()`): 2 motors, a gripper servo (limited to 20..160), a
   light sensor, a bumper, a headlight, text in/out and an alarm sound
-- **Watchdog:** after the first heartbeat, 1 s without `HB` sets the motors to 0 and sends `EVT:WATCHDOG`
+- **Watchdog:** after the first heartbeat, 1 s without `HB` sets the motors to 0 and sends `EVT:WATCHDOG`;
+  motor `SET`s are then refused (`NAK:<id>,WATCHDOG`) until the next `HB`
 - **E-stop:** motors go to 0; a motor `SET` gets `NAK:..,ESTOP` plus a `VAL` to correct the PC's value
 - **Limits:** values are clamped; if the stored value differs from the request, a `VAL` is sent back
 - **Streaming:** 20 Hz, changes only, with a deadband of 5 for analog values

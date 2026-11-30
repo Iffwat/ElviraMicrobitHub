@@ -243,6 +243,12 @@ class SimTransport(Transport):
             self._reply(Nak(cid, "ESTOP"))
             self._reply(Value(cid, card.value))  # correct the PC's optimistic value
             return
+        if self._wd_tripped and card.type is CardType.MOTOR:
+            # No heartbeat: motor commands stay refused until the next HB, so a
+            # stalled dashboard can't restart a motor after the watchdog stopped it.
+            self._reply(Nak(cid, "WATCHDOG"))
+            self._reply(Value(cid, card.value))
+            return
         try:
             requested = card.coerce(raw)
         except ValueError:
