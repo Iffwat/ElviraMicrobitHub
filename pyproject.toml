@@ -26,6 +26,11 @@ dev = [
 build = [
     "pyinstaller>=6.10",
 ]
+# Phase 3 hardware check (python -m microbithub.devtools.hwcheck). Phase 4 moves
+# pyserial into the main dependencies.
+hw = [
+    "pyserial>=3.5",
+]
 
 [project.scripts]
 microbithub = "microbithub.__main__:main"

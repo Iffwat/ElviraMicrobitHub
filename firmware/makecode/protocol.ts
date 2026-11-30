@@ -12,11 +12,11 @@
 namespace microbithub {
     export const PROTOCOL_VERSION = 2
 
-    const HEX = "0123456789ABCDEF"
-
     /** Two upper-case hex digits for 0..255. */
     export function hex2(n: number): string {
-        return HEX.charAt((n >> 4) & 15) + HEX.charAt(n & 15)
+        // Local, not a module constant: see the note on module state in main.ts.
+        const digits = "0123456789ABCDEF"
+        return digits.charAt((n >> 4) & 15) + digits.charAt(n & 15)
     }
 
     function isHexDigit(c: string): boolean {

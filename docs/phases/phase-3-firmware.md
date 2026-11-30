@@ -1,6 +1,6 @@
 # Phase 3 — Firmware v2 (MakeCode extension)
 
-**Status:** 🟡 Compiles with MakeCode (CI) and passes all conformance scenarios. Not yet flashed to a micro:bit.
+**Status:** ✅ Done. Compiles with MakeCode (CI), passes all conformance scenarios in the simulator and the Node harness, and passes the hardware check on a real micro:bit V2 (11 passed, 1 skipped).
 
 **micro:bit V2 only.** With Bluetooth, the V1 build was 15 KB too big for flash, so
 `pxt.json` sets `"disablesVariants": ["mbdal"]`.
@@ -22,6 +22,7 @@ conformance scenarios that both the simulator and the firmware logic must pass.
 | `firmware/conformance/scenarios.txt` | **Golden scenarios**: input lines and the exact expected replies |
 | `firmware/host/` | Node harness that runs `protocol.ts` + `hub.ts` against the scenarios with a fake clock |
 | `tests/test_firmware_conformance.py` | Runs the same scenarios against `SimTransport` |
+| `src/microbithub/devtools/hwcheck.py` | Runs the same scenarios against a real micro:bit over USB serial |
 
 ```
 scenarios.txt ──► tests/test_firmware_conformance.py ──► SimTransport (Python)   ✔ 13/13
@@ -80,14 +81,71 @@ npm test                                      # PASS/FAIL per scenario
 CI runs both, plus a real MakeCode compile (`firmware-makecode` job:
 `pxt target microbit`, `pxt install`, `pxt build`).
 
-## Still to do (needs hardware)
+## Hardware test
 
-1. ~~Compile with MakeCode~~: done. The `firmware-logic` and `firmware-makecode`
-   CI jobs pass.
-2. **Flash and test** in a serial monitor (115200 baud): the replies should
-   match `scenarios.txt`. Then check that unplugging the dashboard stops the
-   motors within about 1 second.
-3. Phase 4 then connects to it from the GUI over USB.
+Everything up to here runs without a micro:bit. The hardware test replays the
+same `scenarios.txt` over USB serial against the real board.
+
+**1. Get the firmware .hex.** Each CI run uploads `microbithub-firmware-<sha>`
+(Actions run page → Artifacts): the demo robot from `test.ts`, built for
+micro:bit V2.
+
+**2. Flash it.** Plug in the micro:bit and drag the `.hex` onto the `MICROBIT` drive.
+
+**3. Run the check** (close MakeCode and any serial monitor first, since they hold the port):
+
+```powershell
+pip install -e ".[hw]"
+python -m microbithub.devtools.hwcheck            # finds the micro:bit (USB VID 0D28)
+python -m microbithub.devtools.hwcheck COM5 -v    # name the port, print every line
+python -m microbithub.devtools.hwcheck --only watchdog
+```
+
+It asks you to lift the robot first, because M1/M2 turn and S1 moves. Before each
+scenario it resets the micro:bit with a serial break, so every scenario starts on
+a freshly booted device. If your board doesn't reset that way, use
+`--manual-reset` (it asks you to press the reset button) or a longer `--boot-time`.
+
+Compared with the simulator run:
+
+| Difference | Why |
+|------------|-----|
+| Scenarios with `!` steps are **skipped** (sensor streaming) | The PC can't change a pin. Check streaming by hand in phase 4's GUI. |
+| `VAL` lines from input cards (A1, D1, T1) are ignored, and their start value in `CARD` lines isn't compared | Floating pins and the program's `uptime` text change on their own |
+| Replies are awaited up to `--timeout` (1 s), then 150 ms more | Real serial latency; the extra time still catches surplus replies |
+
+The runner itself is tested against the simulator with moving sensors
+(`tests/test_hwcheck.py`), so a failure on hardware points at the firmware or the link.
+
+**4. Check by hand.** With the dashboard sending heartbeats (phase 4), set a
+motor, then unplug the USB cable or close the app: the motor must stop within
+about 1 second (watchdog). The `watchdog` scenario checks the same thing automatically.
+
+### Status
+
+1. ~~Compile with MakeCode~~: done (`firmware-logic` and `firmware-makecode` CI jobs).
+2. ~~Hardware check tool~~: done (`microbithub.devtools.hwcheck`, `.hex` CI artifact).
+3. ~~Run it on a micro:bit V2~~: done on 2026-11-30, **11 passed, 0 failed, 1 skipped**
+   (the streaming scenario, which needs `!` steps).
+4. Phase 4 then connects to it from the GUI over USB.
+
+**Not covered by the hardware run** (the micro:bit was not on a Motion:bit):
+motors and servos physically moving, and the Bluetooth link. The protocol replies
+for them were checked; check the movement once the robot is assembled (step 4 above),
+and Bluetooth in phase 5.
+
+### Bug found on hardware: module state was not initialized
+
+The first flash answered nothing on USB. Boot markers showed the program crashed
+in `addServo`: `main.ts`'s module variables (`let servoCards = [...]` and the rest)
+were still `undefined` when `test.ts` called the blocks, because in the extension's
+own build the program's top-level code runs before those initializers. The Node
+harness can't catch this because it doesn't run `main.ts`.
+
+Fix: module state in `main.ts` is declared without initializers and created by
+`ensureState()` on first use (from `theHub()` and the event blocks). `protocol.ts`
+keeps its hex digits in a local instead of a module constant. **Rule for firmware
+code: no module-level `let`/`const` with non-literal initializers; create state lazily.**
 
 ## Known differences
 - `SET:M1:4.5` rounds to 5 on the micro:bit; Python rounds halves to even (4).

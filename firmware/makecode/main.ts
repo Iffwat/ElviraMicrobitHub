@@ -123,30 +123,56 @@ namespace microbithub {
     /** Sensor loop period (20 Hz, like the simulator). */
     const TICK_MS = 50
 
-    let hub: Hub = null
-    let started = false
-    let replyOverBle = false
+    // Module state has NO initializers. When a program is built together with
+    // this extension (e.g. test.ts in `pxt build`), the program's top-level code
+    // can run before this file's initializers, so `let x = []` would still be
+    // undefined in addServo and crash the micro:bit. ensureState() creates
+    // everything on first use instead; uninitialized globals read as undefined
+    // (falsy), which is what hub / started / replyOverBle need anyway.
+    let stateReady: boolean
+    let hub: Hub
+    let started: boolean
+    let replyOverBle: boolean
 
     // Pins and sensors linked to cards (parallel arrays: MakeCode has no Map).
-    let pinCards: HubCard[] = []
-    let pinNumbers: HubPin[] = []
-    let sensorCards: HubCard[] = []
-    let sensorKinds: HubSensor[] = []
+    let pinCards: HubCard[]
+    let pinNumbers: HubPin[]
+    let sensorCards: HubCard[]
+    let sensorKinds: HubSensor[]
 
     // Servo smoothing, index = servo channel 0..7.
-    let servoCards: HubCard[] = [null, null, null, null, null, null, null, null]
-    let servoCurrent: number[] = [90, 90, 90, 90, 90, 90, 90, 90]
-    let servoDelay: number[] = [0, 0, 0, 0, 0, 0, 0, 0]
-    let servoLastStep: number[] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let servoCards: HubCard[]
+    let servoCurrent: number[]
+    let servoDelay: number[]
+    let servoLastStep: number[]
 
     // User event handlers.
-    let valueIds: string[] = []
-    let valueHandlers: ((value: number) => void)[] = []
-    let textIds: string[] = []
-    let textHandlers: ((text: string) => void)[] = []
-    let estopHandlers: (() => void)[] = []
+    let valueIds: string[]
+    let valueHandlers: ((value: number) => void)[]
+    let textIds: string[]
+    let textHandlers: ((text: string) => void)[]
+    let estopHandlers: (() => void)[]
+
+    function ensureState(): void {
+        if (stateReady) return
+        stateReady = true
+        pinCards = []
+        pinNumbers = []
+        sensorCards = []
+        sensorKinds = []
+        servoCards = [null, null, null, null, null, null, null, null]
+        servoCurrent = [90, 90, 90, 90, 90, 90, 90, 90]
+        servoDelay = [0, 0, 0, 0, 0, 0, 0, 0]
+        servoLastStep = [0, 0, 0, 0, 0, 0, 0, 0]
+        valueIds = []
+        valueHandlers = []
+        textIds = []
+        textHandlers = []
+        estopHandlers = []
+    }
 
     function theHub(): Hub {
+        ensureState()
         if (!hub) {
             hub = new Hub("MicrobitHub-" + control.deviceName())
             hub.send = sendLine
@@ -613,6 +639,7 @@ namespace microbithub {
     //% draggableParameters="reporter"
     //% group="Events" weight=60
     export function onValueChanged(id: string, handler: (value: number) => void): void {
+        ensureState()
         valueIds.push(id)
         valueHandlers.push(handler)
     }
@@ -623,6 +650,7 @@ namespace microbithub {
     //% draggableParameters="reporter"
     //% group="Events" weight=59
     export function onTextReceived(id: string, handler: (text: string) => void): void {
+        ensureState()
         textIds.push(id)
         textHandlers.push(handler)
     }
@@ -631,6 +659,7 @@ namespace microbithub {
     //% block="on emergency stop"
     //% group="Events" weight=58
     export function onEmergencyStop(handler: () => void): void {
+        ensureState()
         estopHandlers.push(handler)
     }
 }

@@ -7,63 +7,20 @@ The same file is run against the MakeCode firmware logic by firmware/host
 from __future__ import annotations
 
 import asyncio
-import re
-from dataclasses import dataclass, field
-from pathlib import Path
 
 import pytest
 
 from microbithub.core.protocol import checksum
+from microbithub.devtools.conformance import (
+    Scenario,
+    load_scenarios,
+    matches,
+    parse_scenarios,
+)
 from microbithub.transport.sim import SimTransport
-
-SCENARIOS = Path(__file__).resolve().parents[1] / "firmware" / "conformance" / "scenarios.txt"
 
 #: Time the simulator gets to answer one line.
 REPLY_WAIT = 0.03
-
-
-@dataclass
-class Step:
-    kind: str  # ">", "!", "~"
-    arg: str
-    expected: list[str] = field(default_factory=list)
-
-
-@dataclass
-class Scenario:
-    name: str
-    steps: list[Step] = field(default_factory=list)
-
-
-def parse_scenarios(text: str) -> list[Scenario]:
-    scenarios: list[Scenario] = []
-    for number, raw in enumerate(text.splitlines(), 1):
-        line = raw.rstrip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("=== "):
-            scenarios.append(Scenario(line[4:].strip()))
-            continue
-        if not scenarios:
-            raise ValueError(f"line {number}: step before the first '==='")
-        steps = scenarios[-1].steps
-        if line.startswith("< "):
-            if not steps:
-                raise ValueError(f"line {number}: expected reply before any action")
-            steps[-1].expected.append(line[2:])
-        elif line.startswith(">> "):
-            body = line[3:]
-            steps.append(Step(">", f"{body}*{checksum(body)}"))
-        elif line.startswith(("> ", "! ", "~ ")):
-            steps.append(Step(line[0], line[2:]))
-        else:
-            raise ValueError(f"line {number}: cannot parse {line!r}")
-    return scenarios
-
-
-def matches(pattern: str, line: str) -> bool:
-    regex = ".*".join(re.escape(part) for part in pattern.split("{any}"))
-    return re.fullmatch(regex, line, re.DOTALL) is not None
 
 
 async def run_scenario(scenario: Scenario) -> None:
@@ -90,7 +47,7 @@ async def run_scenario(scenario: Scenario) -> None:
         await sim.disconnect()
 
 
-ALL = parse_scenarios(SCENARIOS.read_text(encoding="utf-8"))
+ALL = load_scenarios()
 
 
 def test_scenario_file_is_not_empty():

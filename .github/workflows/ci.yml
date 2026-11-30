@@ -111,6 +111,15 @@ jobs:
       - name: Show build errors as annotations
         if: failure()
         run: python3 ../../.github/scripts/annotate_failures.py pxt-output.txt none
+      - name: Upload firmware .hex
+        # The demo robot (test.ts) built for micro:bit V2: drag it onto the
+        # MICROBIT drive, then run python -m microbithub.devtools.hwcheck.
+        uses: actions/upload-artifact@v4
+        with:
+          name: microbithub-firmware-${{ github.sha }}
+          path: firmware/makecode/built/*.hex
+          if-no-files-found: error
+          retention-days: 30
 
   build:
     # Continuous delivery of development builds: every PR and every push to main
