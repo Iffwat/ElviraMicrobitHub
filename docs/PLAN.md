@@ -58,7 +58,7 @@ stronger architecture.
 │   Transport layer (asyncio)                                     │
 │     Transport (abstract)                                        │
 │       ├─ BleTransport     (bleak, Nordic UART)                  │
-│       ├─ SerialTransport  (pyserial-asyncio, USB)               │
+│       ├─ SerialTransport  (pyserial + threads, USB)             │
 │       └─ SimTransport     (fake robot for development)          │
 └─────────────────────────────────────────────────────────────────┘
                     │ BLE UART / USB serial
@@ -86,7 +86,7 @@ MakeCode extension. Only the PC side is Python.
 | Real-time charts | **pyqtgraph** | Much faster than matplotlib for live data |
 | Async with Qt | **qasync** | Runs `bleak`'s asyncio loop inside the Qt event loop |
 | Bluetooth | **bleak** | Python BLE library for Windows, macOS and Linux |
-| USB serial | **pyserial** + **pyserial-asyncio** | micro:bit appears as a COM port |
+| USB serial | **pyserial** (reader/writer threads; see phase 4 for why not pyserial-asyncio) | micro:bit appears as a COM port |
 | Gamepad | **pygame** (joystick module only) | Simple, works across platforms |
 | Config / profiles | `json` + **pydantic** | Checks layout files when they load |
 | Packaging | **PyInstaller** | Builds a single `.exe` for students |
@@ -263,4 +263,5 @@ much easier to debug. BLE is the hardest part on Windows.
 | 1. Core + simulator | **Done** | [phase-1-core-simulator.md](phases/phase-1-core-simulator.md) |
 | 2. Basic GUI | **Done** | [phase-2-basic-gui.md](phases/phase-2-basic-gui.md) |
 | 3. Firmware v2 | ✅ **Done**: conformance passes on a real micro:bit V2 (V2 only) | [phase-3-firmware.md](phases/phase-3-firmware.md) |
-| 4–8 | Coming soon | see [docs/README.md](README.md) |
+| 4. USB serial | ✅ **Done**: robot driven from the GUI over USB; unplug stops it | [phase-4-usb-serial.md](phases/phase-4-usb-serial.md) |
+| 5–8 | Coming soon | see [docs/README.md](README.md) |

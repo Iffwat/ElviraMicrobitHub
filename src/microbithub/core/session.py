@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from enum import StrEnum
 
 from ..transport.base import Transport
@@ -163,6 +164,14 @@ class DeviceSession:
         self._last_rx = loop.time()
         self._link_ok = True
         if self.heartbeat_interval:
+            # First heartbeat before READY: a real micro:bit whose watchdog tripped
+            # after an earlier session refuses motor commands until it sees an HB,
+            # so it must arrive before the first SET the user can send.
+            try:
+                await self._send_heartbeat()
+            except BaseException:
+                await self._teardown()
+                raise
             self._hb_task = asyncio.create_task(self._heartbeat_loop(), name="session-heartbeat")
         self._set_state(SessionState.READY)
 
@@ -269,23 +278,28 @@ class DeviceSession:
             self._cleanup()
             self.error.emit("Connection lost")
 
+    async def _send_heartbeat(self) -> None:
+        self._hb_seq = (self._hb_seq + 1) % 100_000
+        # Round trips over USB take a few ms, below the ~15.6 ms resolution of
+        # the loop clock on Windows, so the RTT uses perf_counter instead.
+        self._hb_sent[self._hb_seq] = time.perf_counter()
+        while len(self._hb_sent) > 32:
+            self._hb_sent.pop(next(iter(self._hb_sent)))
+        await self._send(Heartbeat(self._hb_seq))
+
     async def _heartbeat_loop(self) -> None:
         loop = asyncio.get_running_loop()
         assert self.heartbeat_interval
         while True:
-            self._hb_seq = (self._hb_seq + 1) % 100_000
+            await asyncio.sleep(self.heartbeat_interval)  # connect() sent the first one
             now = loop.time()
-            self._hb_sent[self._hb_seq] = now
-            while len(self._hb_sent) > 32:
-                self._hb_sent.pop(next(iter(self._hb_sent)))
             try:
-                await self._send(Heartbeat(self._hb_seq))
+                await self._send_heartbeat()
             except Exception as exc:  # noqa: BLE001
                 self.error.emit(f"Heartbeat send failed: {exc}")
             if self._link_ok and now - self._last_rx > self.link_timeout:
                 self._link_ok = False
                 self.link_lost.emit()
-            await asyncio.sleep(self.heartbeat_interval)
 
     def _on_line(self, line: str) -> None:
         now = asyncio.get_running_loop().time()
@@ -339,10 +353,16 @@ class DeviceSession:
                 if fut is not None and not fut.done():
                     fut.set_result(False)
                 self.error.emit(f"{cid} rejected: {reason or 'no reason'}")
+                if reason == "ESTOP" and not self.estopped:
+                    # The device was already E-stopped before we connected (a real
+                    # micro:bit keeps its state between connections): show it, so
+                    # the user gets the RESUME button instead of silent refusals.
+                    self.estopped = True
+                    self.event_received.emit("ESTOP")
             case Heartbeat(seq=seq):
                 sent = self._hb_sent.pop(seq, None)
                 if sent is not None:
-                    self.latency_ms = (now - sent) * 1000.0
+                    self.latency_ms = (time.perf_counter() - sent) * 1000.0
                     self.latency_updated.emit(self.latency_ms)
             case Log(text=text):
                 self.log_received.emit(text)

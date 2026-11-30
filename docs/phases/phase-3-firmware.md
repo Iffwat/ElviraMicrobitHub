@@ -95,7 +95,7 @@ micro:bit V2.
 **3. Run the check** (close MakeCode and any serial monitor first, since they hold the port):
 
 ```powershell
-pip install -e ".[hw]"
+pip install -e .        # pyserial is a main dependency since phase 4
 python -m microbithub.devtools.hwcheck            # finds the micro:bit (USB VID 0D28)
 python -m microbithub.devtools.hwcheck COM5 -v    # name the port, print every line
 python -m microbithub.devtools.hwcheck --only watchdog

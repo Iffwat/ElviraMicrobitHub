@@ -14,6 +14,7 @@ from .. import __version__
 from ..core.model import CardType
 from ..core.session import DeviceSession, SessionState
 from ..transport.base import Transport
+from ..transport.serial import SerialTransport, list_microbits
 from ..transport.sim import SimTransport
 from .bridge import SessionBridge
 from .card_grid import CardGrid
@@ -21,11 +22,24 @@ from .cards import CardWidget
 from .connection_bar import ConnectionBar
 from .terminal import Terminal
 
-TransportFactory = Callable[[], Transport]
+#: Creates a new transport for each connect. Transports listed in
+#: ``device_listers`` are called with the chosen device id, others with nothing.
+TransportFactory = Callable[..., Transport]
+#: Returns the devices to choose from as ``(label, device id)`` pairs.
+DeviceLister = Callable[[], list[tuple[str, str]]]
+
+USB_SERIAL = "USB serial"
 
 
 def default_transports() -> dict[str, TransportFactory]:
-    return {"Simulator": lambda: SimTransport(latency=0.02)}
+    return {
+        "Simulator": lambda: SimTransport(latency=0.02),
+        USB_SERIAL: lambda device: SerialTransport(device),
+    }
+
+
+def default_device_listers() -> dict[str, DeviceLister]:
+    return {USB_SERIAL: lambda: [(p.label, p.device) for p in list_microbits()]}
 
 
 class MainWindow(QMainWindow):
@@ -33,7 +47,9 @@ class MainWindow(QMainWindow):
 
     Args:
         transports: name -> factory creating a new transport for each connect.
-            Defaults to the simulator only (USB and BLE arrive in phases 4 and 5).
+            Defaults to the simulator and USB serial (Bluetooth arrives in phase 5).
+        device_listers: name -> function listing the devices of that transport.
+            Defaults to the micro:bits on USB when ``transports`` is not given.
         session_options: extra keyword arguments for :class:`DeviceSession`
             (tests use shorter timeouts).
     """
@@ -42,20 +58,28 @@ class MainWindow(QMainWindow):
         self,
         transports: dict[str, TransportFactory] | None = None,
         session_options: dict[str, Any] | None = None,
+        device_listers: dict[str, DeviceLister] | None = None,
     ) -> None:
         super().__init__()
         self.setWindowTitle("MicrobitHub")
         self.resize(1100, 720)
         self.setMinimumSize(640, 420)
 
-        self.transports = transports if transports is not None else default_transports()
+        if transports is None:
+            transports = default_transports()
+            if device_listers is None:
+                device_listers = default_device_listers()
+        self.transports = transports
+        self.device_listers = device_listers or {}
         self.session_options = session_options or {}
         self.session: DeviceSession | None = None
         self._tasks: set[asyncio.Task] = set()
         self._closing = False
 
         self.bridge = SessionBridge(self)
-        self.connection_bar = ConnectionBar(list(self.transports))
+        self.connection_bar = ConnectionBar(
+            list(self.transports), device_transports=set(self.device_listers)
+        )
         self.grid = CardGrid()
         self.terminal = Terminal()
 
@@ -84,6 +108,7 @@ class MainWindow(QMainWindow):
 
         self._build_menus()
         self._wire()
+        self.refresh_devices(self.connection_bar.transport_box.currentText())
 
     # ------------------------------------------------------------------ setup
 
@@ -108,6 +133,7 @@ class MainWindow(QMainWindow):
     def _wire(self) -> None:
         bar, bridge = self.connection_bar, self.bridge
         bar.connectRequested.connect(self.request_connect)
+        bar.devicesRequested.connect(self.refresh_devices)
         bar.disconnectRequested.connect(self.request_disconnect)
         bar.estopRequested.connect(self.request_estop)
         bar.resumeRequested.connect(self.request_resume)
@@ -133,7 +159,26 @@ class MainWindow(QMainWindow):
         if factory is None:
             self.terminal.error(f"Transport {transport_name!r} is not available yet")
             return
+        if transport_name in self.device_listers:
+            device = self.connection_bar.selected_device()
+            if device is None:
+                self.terminal.error("No micro:bit selected: plug one in and press ⟳")
+                return
+            name = f"{transport_name} ({device})"
+            self.spawn(self.connect_device(name, lambda: factory(device)), "Connect")
+            return
         self.spawn(self.connect_device(transport_name, factory), "Connect")
+
+    def refresh_devices(self, transport_name: str) -> None:
+        lister = self.device_listers.get(transport_name)
+        if lister is None:
+            return
+        try:
+            devices = lister()
+        except Exception as exc:  # noqa: BLE001 - shown to the user
+            self.terminal.error(f"Could not list devices: {exc}")
+            devices = []
+        self.connection_bar.set_devices(devices)
 
     def request_disconnect(self) -> None:
         self.spawn(self.disconnect_device(), "Disconnect")
