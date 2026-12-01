@@ -101,13 +101,21 @@ Runs only for **pull requests** and pushes to **`main`**, not on every feature-b
 | Step | Details |
 |------|---------|
 | Install | `pip install -e ".[build]"` (PyInstaller) |
-| Build and smoke-test | `./packaging/build.ps1 -Python python` |
-| Upload | `dist/MicrobitHub.exe` as artifact `MicrobitHub-dev-<commit sha>` (kept 14 days) |
+| Install Inno Setup | `./packaging/install_inno.ps1` (Chocolatey, only if missing) |
+| Build, smoke-test, installer | `./packaging/build.ps1 -Python python -Installer` |
+| Upload | `dist/MicrobitHub.exe` and `dist/MicrobitHub-Setup-<version>.exe` as artifact `MicrobitHub-dev-<commit sha>` (kept 14 days) |
 
 `packaging/build.ps1`:
-1. Runs PyInstaller: one file, no console window, entry script `packaging/run_microbithub.py`, excluding `pytest` and `tkinter`.
-2. Starts the exe headless with `--quit-after 2` and requires exit code 0. This proves the
+1. Writes `build/version_info.txt` from `__version__` (`packaging/version_info.py`).
+2. Runs PyInstaller with `packaging/MicrobitHub.spec`: one file, no console window, the
+   app icon and version info, without unused Qt parts (Quick/QML, PDF, software OpenGL).
+3. Checks the exe's version info matches `__version__`.
+4. Starts the exe headless with `--quit-after 2` and requires exit code 0. This proves the
    bundled app starts, runs its Qt + asyncio loop and quits cleanly.
+5. Runs `MicrobitHub.exe --check-bundle build\bundle-check.txt`: loads sounds (Qt
+   Multimedia), a chart, pygame, bleak and pyserial once, and prints the report.
+6. With `-Installer`: builds `dist\MicrobitHub-Setup-<version>.exe` with Inno Setup
+   (`packaging/installer.iss`).
 
 This is the "continuous delivery" half of the pipeline. A tester can download the exe from any PR, see [cd.md](cd.md).
 
@@ -178,7 +186,8 @@ So that nothing reaches `main` without green CI:
 | Linux test: *qt.qpa.plugin: Could not load the Qt platform plugin* | A system library is missing. Find it in the log (`libxcb…`, `libEGL…`) and add it to the apt step. |
 | Linux test crashes with *Aborted (core dumped)* in the GUI test | Same as above; or check `QT_QPA_PLATFORM=offscreen` is set |
 | A session test fails only sometimes | The timing in async tests is too tight for a slow CI machine. Increase the timeout in `wait_until(...)` instead of adding `sleep`. |
-| `build` job: *PyInstaller failed* | Run `.\packaging\build.ps1` locally to reproduce. A new import may need `--hidden-import`. |
+| `build` job: *PyInstaller failed* | Run `.\packaging\build.ps1` locally to reproduce. A new import may need `hiddenimports` in `packaging/MicrobitHub.spec`. |
+| `build` job: *Bundle check failed* | The report above the error names the part (e.g. `FAIL chart ModuleNotFoundError: PySide6.QtOpenGL`): something the spec leaves out is needed. Remove it from `EXCLUDED_MODULES` / `EXCLUDED_BINARIES`. |
 | `build` job: *Smoke test failed: exit code 1* | The exe crashes at startup. Run `dist\MicrobitHub.exe` locally to see the error. |
 | Install step is slow or fails after changing dependencies | Normal for the first run with a new cache key; check the version constraints in `pyproject.toml` |
 | CI didn't run at all | Check the Actions tab is enabled (Settings → Actions → General) and the workflow file is on the branch you pushed |

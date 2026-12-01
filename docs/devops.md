@@ -18,7 +18,8 @@ MicrobitHub uses **GitHub Actions** for CI/CD. This page is the overview; detail
               main ──push──► CI + exe dev build
                 │
                 └─ tag vX.Y.Z ──► Release: CI → version check → build exe
-                                   → smoke test → GitHub Release (.exe + .sha256)
+                                   → smoke test + bundle check → installer
+                                   → GitHub Release (setup.exe, .exe, .sha256)
 ```
 
 ## Files
@@ -29,7 +30,11 @@ MicrobitHub uses **GitHub Actions** for CI/CD. This page is the overview; detail
 | `.github/workflows/release.yml` | CD: GitHub Release when a version tag is pushed |
 | `.github/dependabot.yml` | Weekly dependency update PRs |
 | `.github/pull_request_template.md` | PR checklist |
-| `packaging/build.ps1` | Builds and smoke-tests `dist\MicrobitHub.exe` (local + CI) |
+| `packaging/build.ps1` | Builds and checks `dist\MicrobitHub.exe`; `-Installer` also the setup (local + CI) |
+| `packaging/MicrobitHub.spec` | PyInstaller options: icon, version info, unused Qt parts left out |
+| `packaging/version_info.py` | Writes the exe's version resource from `__version__` |
+| `packaging/installer.iss` | Inno Setup script (per-user install, Start menu, uninstaller) |
+| `packaging/install_inno.ps1` | Installs Inno Setup on the CI runner if missing |
 | `packaging/run_microbithub.py` | PyInstaller entry script |
 | `pyproject.toml` | Dependencies, ruff rules, pytest and coverage settings |
 | `src/microbithub/__init__.py` | `__version__`, the only place the version is set |
@@ -40,7 +45,7 @@ MicrobitHub uses **GitHub Actions** for CI/CD. This page is the overview; detail
 # before pushing (same checks as CI)
 ruff check . ; ruff format . ; pytest --cov
 
-# build the exe locally
+# build the exe locally (-Installer also builds the setup; needs Inno Setup 6)
 .\packaging\build.ps1
 
 # release (after bumping __version__ and merging to main)

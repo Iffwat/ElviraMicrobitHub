@@ -15,6 +15,7 @@ from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
+from .gui.icon import app_icon, set_windows_app_id
 from .gui.main_window import MainWindow
 
 
@@ -26,7 +27,9 @@ def run_gui(argv: list[str] | None = None, *, quit_after: float | None = None) -
             as an asyncio task, so it also checks that asyncio runs inside Qt
             (used by the smoke test).
     """
+    set_windows_app_id()  # before the first window, so the taskbar uses our icon
     app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
+    app.setWindowIcon(app_icon())
     app.setApplicationName("MicrobitHub")
     app.setApplicationVersion(__version__)
     app.setOrganizationName("MicrobitHub")

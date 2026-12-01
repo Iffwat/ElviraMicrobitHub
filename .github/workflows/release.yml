@@ -40,17 +40,24 @@ jobs:
           }
           Write-Host "Releasing version $version (tag $tag)"
 
-      - name: Build and smoke-test
+      - name: Install Inno Setup
         shell: pwsh
-        run: ./packaging/build.ps1 -Python python
+        run: ./packaging/install_inno.ps1
 
-      - name: Name artifact and checksum
+      - name: Build, smoke-test and make the installer
+        shell: pwsh
+        run: ./packaging/build.ps1 -Python python -Installer
+
+      - name: Name artifacts and checksums
         shell: pwsh
         run: |
-          $name = "MicrobitHub-${{ github.ref_name }}-windows-x64.exe"
-          Move-Item dist/MicrobitHub.exe "dist/$name"
-          $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name" | Out-File -Encoding ascii "dist/$name.sha256"
+          $tag = "${{ github.ref_name }}"
+          Move-Item dist/MicrobitHub.exe "dist/MicrobitHub-$tag-windows-x64.exe"
+          Move-Item (Get-Item dist/MicrobitHub-Setup-*.exe) "dist/MicrobitHub-$tag-setup.exe"
+          foreach ($name in @("MicrobitHub-$tag-windows-x64.exe", "MicrobitHub-$tag-setup.exe")) {
+            $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLower()
+            "$hash  $name" | Out-File -Encoding ascii "dist/$name.sha256"
+          }
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3

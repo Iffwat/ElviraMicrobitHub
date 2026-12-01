@@ -84,11 +84,14 @@ tag v0.2.0
 │ release (windows-latest, contents: write)                    │
 │  1. install .[build]                                         │
 │  2. check tag v0.2.0 matches microbithub.__version__ (0.2.0) │
-│  3. packaging/build.ps1  → build exe + headless smoke test   │
-│  4. rename → MicrobitHub-v0.2.0-windows-x64.exe              │
-│     write   → MicrobitHub-v0.2.0-windows-x64.exe.sha256      │
-│  5. softprops/action-gh-release: create the GitHub Release   │
-│     - attach exe + checksum                                  │
+│  3. packaging/install_inno.ps1 → Inno Setup (if missing)     │
+│  4. packaging/build.ps1 -Installer → exe (icon, version      │
+│     info), smoke test, bundle check, setup.exe               │
+│  5. rename → MicrobitHub-v0.2.0-windows-x64.exe              │
+│             MicrobitHub-v0.2.0-setup.exe                     │
+│     write  → a .sha256 file for each                         │
+│  6. softprops/action-gh-release: create the GitHub Release   │
+│     - attach both exes + checksums                           │
 │     - release notes generated from merged PRs / commits      │
 │     - pre-release if the tag contains "-"                    │
 └──────────────────────────────────────────────────────────────┘
@@ -99,14 +102,19 @@ Safety checks that stop a bad release:
 - **Version check**: a tag that doesn't match `__version__` fails at step 2.
   This stops releasing `v0.2.0` when the code still says `0.1.0`.
 - **Smoke test**: the exe must start and exit cleanly before it is published.
+- **Bundle check**: `MicrobitHub.exe --check-bundle` loads the parts the window
+  doesn't load at start (sounds, charts, gamepad, Bluetooth, serial).
+- **Version info check**: the exe's *Properties → Details* must show `__version__`.
 
 Only the `release` job gets write permission, and only to create the release.
 
 ### 2.4 What users get
 
 On the Releases page:
-- `MicrobitHub-v0.2.0-windows-x64.exe`: download and double-click; no install needed
-- `MicrobitHub-v0.2.0-windows-x64.exe.sha256`: checksum to confirm the download is intact
+- `MicrobitHub-v0.2.0-setup.exe`: installer for the current user (no admin rights),
+  Start-menu shortcut, optional desktop shortcut, uninstall in *Settings → Apps*
+- `MicrobitHub-v0.2.0-windows-x64.exe`: the same app as one file; no install needed
+- a `.sha256` checksum for each, to confirm the download is intact
 - Release notes listing the changes
 
 Verifying the download (optional, PowerShell):
@@ -172,9 +180,7 @@ the dev exe still works. Updates reach users with the next release.
 
 | Improvement | Phase | Notes |
 |-------------|-------|-------|
-| App icon and version info in the exe | 7 | `--icon` and `--version-file` in `build.ps1` |
-| Code signing | 7 | Removes the SmartScreen warning; needs a code-signing certificate stored as a GitHub secret |
-| Installer (Inno Setup / MSIX) | 7 | Start-menu shortcut, uninstall entry |
+| Code signing | later | Removes the SmartScreen warning; needs a code-signing certificate stored as a GitHub secret (`signtool` step after the build, for both exes) |
 | Attach the MakeCode extension and `.hex` to releases | 3 | So the firmware version always matches the app version |
 | macOS / Linux builds | later | Add matrix entries to `release.yml`; BLE behaves differently on each OS |
 | `CHANGELOG.md` | any | Release notes are generated automatically for now |
