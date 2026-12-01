@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from ..core.session import SessionState
 
 #: Transports that are planned but not implemented yet (shown greyed out).
-PLANNED_TRANSPORTS = ("Bluetooth (phase 5)",)
+PLANNED_TRANSPORTS: tuple[str, ...] = ()
 
 _DOT = "●"
 _STATE_TEXT = {
@@ -43,6 +43,7 @@ class ConnectionBar(QFrame):
     connectRequested = QtSignal(str)  # transport name
     devicesRequested = QtSignal(str)  # transport name: please call set_devices()
     disconnectRequested = QtSignal()
+    cancelReconnectRequested = QtSignal()
     estopRequested = QtSignal()
     resumeRequested = QtSignal()
 
@@ -58,6 +59,9 @@ class ConnectionBar(QFrame):
         self.state = SessionState.DISCONNECTED
         self.estopped = False
         self.device_transports = set(device_transports)
+        self.scanning = False
+        #: Shown while the window tries to reconnect (None = not reconnecting).
+        self.reconnect_text: str | None = None
 
         self.transport_box = QComboBox()
         self.transport_box.addItems(transports)
@@ -109,8 +113,16 @@ class ConnectionBar(QFrame):
 
     # ---------------------------------------------------------------- devices
 
+    def set_scanning(self) -> None:
+        """Show that devices are being looked for (Bluetooth scan)."""
+        self.scanning = True
+        self.device_box.clear()
+        self.device_box.addItem("Scanning…", None)
+        self._update_device_widgets()
+
     def set_devices(self, devices: list[tuple[str, str]]) -> None:
         """Fill the device list with ``(label, device id)`` pairs."""
+        self.scanning = False
         previous = self.selected_device()
         self.device_box.clear()
         for label, device in devices:
@@ -139,10 +151,12 @@ class ConnectionBar(QFrame):
         needs = self._needs_device()
         for w in (self.device_label, self.device_box, self.refresh_button):
             w.setVisible(needs)
-        idle = self.state is SessionState.DISCONNECTED
-        self.device_box.setEnabled(idle)
-        self.refresh_button.setEnabled(idle)
-        if idle:
+        idle = self.state is SessionState.DISCONNECTED and self.reconnect_text is None
+        self.device_box.setEnabled(idle and not self.scanning)
+        self.refresh_button.setEnabled(idle and not self.scanning)
+        if self.state is SessionState.DISCONNECTED and self.reconnect_text is not None:
+            self.connect_button.setEnabled(True)  # "Stop reconnecting"
+        elif idle:
             self.connect_button.setEnabled(not needs or self.selected_device() is not None)
 
     # ---------------------------------------------------------------- updates
@@ -154,17 +168,30 @@ class ConnectionBar(QFrame):
         self.connect_button.setEnabled(not busy)
         self.connect_button.setText("Disconnect" if state is SessionState.READY else "Connect")
         self.status_label.setText(_STATE_TEXT[state])
+        reconnecting = self.reconnect_text is not None and state is SessionState.DISCONNECTED
+        if reconnecting:
+            self.connect_button.setText("Stop reconnecting")
+            self.status_label.setText(self.reconnect_text or "")
         if hasattr(self, "device_box"):
             self._update_device_widgets()
         if state is SessionState.READY:
             self._set_dot("#27ae60")
         elif busy:
             self._set_dot("#f1c40f")
+        elif reconnecting:
+            self._set_dot("#e67e22")
+            self.set_latency(None)
+            self.set_estopped(False)
         else:
             self._set_dot("#999999")
             self.set_latency(None)
             self.set_estopped(False)
         self._update_estop()
+
+    def set_reconnecting(self, text: str | None) -> None:
+        """Show reconnect progress (``None`` when the window stops trying)."""
+        self.reconnect_text = text
+        self.set_state(self.state)
 
     def set_latency(self, ms: float | None) -> None:
         self.latency_label.setText("" if ms is None else f"{ms:.0f} ms")
@@ -196,7 +223,9 @@ class ConnectionBar(QFrame):
         self.estop_button.setEnabled(self.state is SessionState.READY)
 
     def _on_connect_clicked(self) -> None:
-        if self.state is SessionState.READY:
+        if self.reconnect_text is not None and self.state is SessionState.DISCONNECTED:
+            self.cancelReconnectRequested.emit()
+        elif self.state is SessionState.READY:
             self.disconnectRequested.emit()
         else:
             self.connectRequested.emit(self.transport_box.currentText())

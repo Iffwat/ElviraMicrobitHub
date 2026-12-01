@@ -264,4 +264,5 @@ much easier to debug. BLE is the hardest part on Windows.
 | 2. Basic GUI | **Done** | [phase-2-basic-gui.md](phases/phase-2-basic-gui.md) |
 | 3. Firmware v2 | ✅ **Done**: conformance passes on a real micro:bit V2 (V2 only) | [phase-3-firmware.md](phases/phase-3-firmware.md) |
 | 4. USB serial | ✅ **Done**: robot driven from the GUI over USB; unplug stops it | [phase-4-usb-serial.md](phases/phase-4-usb-serial.md) |
-| 5–8 | Coming soon | see [docs/README.md](README.md) |
+| 5. Bluetooth | ✅ **Done**: robot driven over BLE; link loss stops it in 0.82 s; auto-reconnect | [phase-5-bluetooth.md](phases/phase-5-bluetooth.md) |
+| 6–8 | Coming soon | see [docs/README.md](README.md) |

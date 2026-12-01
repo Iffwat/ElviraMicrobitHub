@@ -67,6 +67,7 @@ class Rig:
             },
             device_listers={USB_SERIAL: lambda: list(self.devices)},
             session_options={"heartbeat_interval": 0.05, "ack_timeout": 0.15},
+            reconnect_delay=0.1,
         )
         w.show()
         return w
@@ -151,10 +152,15 @@ def test_unplug_while_connected(qapp, run, rig):
         bar = use_usb(window)
         bar.connect_button.click()
         await wait_until(lambda: window.session is not None and window.session.is_ready)
+        first = window.session
         rig.ports[0].unplug()
-        await wait_until(lambda: window.session.state is SessionState.DISCONNECTED)
-        assert bar.connect_button.text() == "Connect"
+        await wait_until(lambda: first.state is SessionState.DISCONNECTED)
         assert "Connection lost" in window.terminal.view.toPlainText()
+        # Plugged back in: the window reconnects by itself, with a fresh port.
+        await wait_until(lambda: window.session is not first and window.session.is_ready)
+        assert len(rig.ports) == 2 and rig.opened == ["COM9", "COM9"]
+        assert "Reconnected" in window.terminal.view.toPlainText()
+        assert bar.connect_button.text() == "Disconnect"
         window.close()
 
     run(scenario())
