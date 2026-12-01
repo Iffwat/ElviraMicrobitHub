@@ -1,0 +1,17 @@
+{
+    "name": "MicrobitHub basic example",
+    "description": "The micro:bit's buttons, pins and sensors on the MicrobitHub dashboard, with no code.",
+    "dependencies": {
+        "core": "*",
+        "bluetooth": "*",
+        "microbithub": "github:Iffwat/ElviraMicrobitHub/firmware/makecode#phase6"
+    },
+    "files": [
+        "README.md",
+        "main.ts"
+    ],
+    "supportedTargets": [
+        "microbit"
+    ],
+    "preferredEditor": "blocksprj"
+}

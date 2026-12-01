@@ -24,7 +24,30 @@ dashboard over **USB serial** or **Bluetooth UART**.
 Adding this extension removes the **radio** blocks: Bluetooth and radio cannot
 be used together on the micro:bit.
 
+## Quick start: no cards needed
+
+A program with only **start MicrobitHub** already works: when no cards were
+added, it shows the micro:bit itself on the dashboard (no wiring needed):
+
+```blocks
+microbithub.start()
+```
+
+| Card | Shows |
+|------|-------|
+| A, B, LOGO | buttons A and B and the touch logo, as lights |
+| P0, P1, P2 | the three big pins, analog 0..1023 (rewirable from the dashboard) |
+| TEMP, LIGHT | temperature (°C) and light level (0..255) |
+| ACC_X, ACC_Y, ACC_Z | tilt / acceleration in mg |
+| LEDS | a text box: what you type scrolls across the LEDs |
+
+To keep these and add your own cards too, put **add basic micro:bit cards**
+before your other "add ... card" blocks. See `firmware/examples/basic`.
+
 ## Example
+
+A complete, commented robot program is in `firmware/examples/robot` of the
+MicrobitHub repository. In short:
 
 ```blocks
 microbithub.addMotor(HubMotor.M1, "Left wheel")
@@ -47,7 +70,7 @@ later; the dashboard sees them on its next connect.
 
 | Group | Blocks |
 |-------|--------|
-| Setup | start · add motor / servo / input / output / text / sensor / gauge / sound / joystick card |
+| Setup | start · add basic micro:bit cards · add motor / servo / input / output / text / sensor / gauge / sound / joystick card |
 | Actions | run motor · set servo · set card value · set text card · play / stop sound · log to dashboard |
 | Values | card value · card text · joystick x / y · emergency stop active · dashboard connected |
 | Events | on card changed · on text received · on emergency stop |
@@ -56,8 +79,8 @@ later; the dashboard sees them on its next connect.
   sent (analog changes of 5 or less are skipped to save bandwidth).
 * **Output cards** linked to a pin follow the dashboard: digital on/off, PWM,
   or a push button (1 while held).
-* **Sensor cards** send temperature, light level, compass heading or
-  acceleration automatically. The compass asks for calibration on first use.
+* **Sensor cards** send temperature, light level, compass heading,
+  acceleration, buttons A / B or logo touch automatically. The compass asks for calibration on first use.
 * **Wiring from the dashboard** (firmware 0.2.0): the dashboard can move a card
   to another port or pin without reflashing, e.g. motor card M1 to port M3, or
   input card A1 from P1 to P2. The card keeps its name, so blocks like

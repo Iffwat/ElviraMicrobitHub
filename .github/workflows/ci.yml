@@ -108,9 +108,38 @@ jobs:
         run: |
           set -o pipefail
           pxt build 2>&1 | tee pxt-output.txt
+      - name: Build the example projects against this checkout
+        # firmware/examples/* import the extension from GitHub for users;
+        # here they are pointed at the local folder so each example is checked
+        # against the extension code in this commit.
+        working-directory: firmware/examples
+        run: |
+          set -o pipefail
+          for dir in */; do
+            dir="${dir%/}"
+            echo "::group::example $dir"
+            (
+              cd "$dir"
+              python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("pxt.json")
+          cfg = json.loads(p.read_text())
+          cfg["dependencies"]["microbithub"] = "file:../../makecode"
+          p.write_text(json.dumps(cfg, indent=4))
+          PY
+              pxt target microbit
+              pxt install
+              pxt build 2>&1 | tee -a ../../makecode/pxt-example-output.txt
+            )
+            echo "::endgroup::"
+          done
       - name: Show build errors as annotations
         if: failure()
-        run: python3 ../../.github/scripts/annotate_failures.py pxt-output.txt none
+        run: |
+          python3 ../../.github/scripts/annotate_failures.py pxt-output.txt none
+          if [ -f pxt-example-output.txt ]; then
+            python3 ../../.github/scripts/annotate_failures.py pxt-example-output.txt none
+          fi
       - name: Upload firmware .hex
         # The demo robot (test.ts) built for micro:bit V2: drag it onto the
         # MICROBIT drive, then run python -m microbithub.devtools.hwcheck.
