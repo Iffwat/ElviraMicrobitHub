@@ -268,4 +268,5 @@ much easier to debug. BLE is the hardest part on Windows.
 | 4. USB serial | ✅ **Done**: robot driven from the GUI over USB; unplug stops it | [phase-4-usb-serial.md](phases/phase-4-usb-serial.md) |
 | 5. Bluetooth | ✅ **Done**: robot driven over BLE; link loss stops it in 0.82 s; auto-reconnect | [phase-5-bluetooth.md](phases/phase-5-bluetooth.md) |
 | 6. Polish | ✅ **Done** in software: profiles, edit mode, CSV, record/replay, sounds, themes, WASD + gamepad drive (robot/gamepad test pending) | [phase-6-polish.md](phases/phase-6-polish.md) |
-| 7–8 | Coming soon | see [docs/README.md](README.md) |
+| 7. Packaging | ✅ **Done** in software: icon, version info, installer, bundle check, user guide, block reference (clean-PC install and code signing pending) | [phase-7-packaging.md](phases/phase-7-packaging.md) |
+| 8. Remote | Coming soon | [phase-8-remote.md](phases/phase-8-remote.md) |

@@ -2,6 +2,7 @@
 
 python -m microbithub            open the GUI
 python -m microbithub --demo     console demo against the simulator
+python -m microbithub --check-bundle -   check sounds, charts, gamepad, BLE, serial load
 """
 
 from __future__ import annotations
@@ -77,7 +78,17 @@ def main() -> int:
     parser.add_argument("--demo", action="store_true", help="run the console simulator demo")
     parser.add_argument("--seconds", type=float, default=6.0, help="demo length (default 6)")
     parser.add_argument("--quit-after", type=float, metavar="S", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--check-bundle",
+        metavar="FILE",
+        help="load every optional part once and write a report to FILE ('-' = print)",
+    )
     args = parser.parse_args()
+
+    if args.check_bundle:
+        from .devtools.bundle_check import main as check_bundle
+
+        return check_bundle(args.check_bundle)
 
     if args.demo:
         print("MicrobitHub - console demo with the simulated robot\n")

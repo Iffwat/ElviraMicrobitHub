@@ -41,7 +41,7 @@ microbithub = "microbithub.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-microbithub = ["assets/sounds/*.wav"]
+microbithub = ["assets/sounds/*.wav", "assets/icon.png", "assets/icon.ico"]
 
 [tool.setuptools.dynamic]
 version = { attr = "microbithub.__version__" }

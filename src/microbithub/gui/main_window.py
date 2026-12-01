@@ -8,8 +8,15 @@ from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtCore import QSettings, Qt, QUrl
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QCloseEvent,
+    QDesktopServices,
+    QKeySequence,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -68,6 +75,10 @@ RECONNECT_ATTEMPTS = 20
 RECONNECT_DELAY = 3.0
 
 SPEEDS = (25, 40, 60, 80, 100)
+
+REPO_URL = "https://github.com/Iffwat/ElviraMicrobitHub"
+USER_GUIDE_URL = f"{REPO_URL}/blob/main/docs/user-guide.md"
+BLOCKS_URL = f"{REPO_URL}/blob/main/docs/blocks.md"
 
 
 async def _scan_bluetooth() -> DeviceList:
@@ -258,7 +269,10 @@ class MainWindow(QMainWindow):
         self._fill_drive_menu()
 
         help_menu = self.menuBar().addMenu("&Help")
+        add(help_menu, "&User guide", lambda: self._open_url(USER_GUIDE_URL), "F1")
+        add(help_menu, "&MakeCode blocks", lambda: self._open_url(BLOCKS_URL))
         add(help_menu, "&Keyboard and gamepad", self._show_drive_help)
+        help_menu.addSeparator()
         add(help_menu, "&About MicrobitHub", self._show_about)
 
     def _build_edit_banner(self) -> QFrame:
@@ -1031,9 +1045,16 @@ class MainWindow(QMainWindow):
             "Ctrl+R start/stop recording · Ctrl+L clear terminal.",
         )
 
+    def _open_url(self, url: str) -> None:
+        if not QDesktopServices.openUrl(QUrl(url)):
+            self.terminal.info(f"Open this page in a browser: {url}")
+
     def _show_about(self) -> None:
         QMessageBox.about(
             self,
             "About MicrobitHub",
-            f"<b>MicrobitHub</b> v{__version__}<br>Dashboard for micro:bit + Motion:bit robots.",
+            f"<b>MicrobitHub</b> v{__version__}<br>Dashboard for micro:bit + Motion:bit robots."
+            f'<br><br><a href="{USER_GUIDE_URL}">User guide</a> · '
+            f'<a href="{BLOCKS_URL}">MakeCode blocks</a> · '
+            f'<a href="{REPO_URL}">Source code</a>',
         )

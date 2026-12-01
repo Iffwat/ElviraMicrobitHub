@@ -165,11 +165,16 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[build]"
-      - name: Build and smoke-test
+      - name: Install Inno Setup
         shell: pwsh
-        run: ./packaging/build.ps1 -Python python
+        run: ./packaging/install_inno.ps1
+      - name: Build, smoke-test and make the installer
+        shell: pwsh
+        run: ./packaging/build.ps1 -Python python -Installer
       - uses: actions/upload-artifact@v7
         with:
           name: MicrobitHub-dev-${{ github.sha }}
-          path: dist/MicrobitHub.exe
+          path: |
+            dist/MicrobitHub.exe
+            dist/MicrobitHub-Setup-*.exe
           retention-days: 14
