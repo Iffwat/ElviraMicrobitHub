@@ -65,11 +65,15 @@ def check_icon() -> str:
 
 
 def check_sounds() -> str:
-    from PySide6.QtMultimedia import QSoundEffect
+    from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
 
     from ..gui.sounds import sound_file
 
     effect = QSoundEffect()
+    if not QMediaDevices.audioOutputs():
+        # CI machines have no sound card: QSoundEffect then always reports Error.
+        # Qt Multimedia itself loaded, which is what this check is about.
+        return "Qt Multimedia loaded (no audio output device: playback not tried)"
     effect.setSource(QUrl.fromLocalFile(str(sound_file("chime"))))
     done = _wait(lambda: effect.status() != QSoundEffect.Status.Loading, 5.0)
     status = effect.status()
