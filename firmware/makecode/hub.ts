@@ -7,7 +7,7 @@
  * (src/microbithub/transport/sim.py), which is the reference behaviour.
  */
 namespace microbithub {
-    export const FIRMWARE_VERSION = "0.1.0"
+    export const FIRMWARE_VERSION = "0.2.0"
 
     // Card types (same names as CardType in core/model.py).
     export const MOTOR = "MOTOR"
@@ -38,6 +38,29 @@ namespace microbithub {
         return t == ANALOG_IN || t == DIGITAL_IN || t == GAUGE || t == SENSOR_BUILTIN || t == TEXT_IN
     }
 
+    /**
+     * Ports/pins a card type may be wired to (same lists as ports_for() in
+     * core/model.py). Analog input works on P0-P2 only. Empty: no rewiring.
+     */
+    export function portsFor(t: string): string[] {
+        if (t == MOTOR) return ["M1", "M2", "M3", "M4"]
+        if (t == SERVO) return ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]
+        if (t == ANALOG_IN) return ["P0", "P1", "P2"]
+        if (t == ANALOG_OUT || t == DIGITAL_IN || t == DIGITAL_OUT || t == BUTTON) {
+            return ["P0", "P1", "P2", "P9", "P12", "P13", "P14", "P15", "P16"]
+        }
+        return []
+    }
+
+    function canUsePort(t: string, port: string): boolean {
+        return portsFor(t).indexOf(port) >= 0
+    }
+
+    /** Set to 0 before moving to another port, so nothing keeps running on the old one. */
+    function stopsOnRewire(t: string): boolean {
+        return t == MOTOR || t == ANALOG_OUT || t == DIGITAL_OUT || t == BUTTON
+    }
+
     function hasDeadband(t: string): boolean {
         return t == ANALOG_IN || t == GAUGE
     }
@@ -62,6 +85,8 @@ namespace microbithub {
         max: number
         reportedNum: number
         reportedText: string
+        /** Motion:bit port or pin ("M3", "S1", "P12"), "" when not wired. */
+        port: string
         /** Called after the value changes (PC, program, E-stop, watchdog). */
         apply: (card: HubCard) => void
 
@@ -77,6 +102,7 @@ namespace microbithub {
             this.max = this.hasRange ? r[1] : 0
             this.reportedNum = 0
             this.reportedText = ""
+            this.port = ""
             this.apply = null
         }
 
@@ -143,6 +169,8 @@ namespace microbithub {
         onPcSet: (card: HubCard) => void
         /** ESTOP, RESUME or WATCHDOG happened. */
         onEvent: (name: string) => void
+        /** A card moved from ``oldPort`` to ``card.port`` (main.ts updates its tables). */
+        onPortChanged: (card: HubCard, oldPort: string) => void
 
         constructor(name: string) {
             this.cards = []
@@ -156,6 +184,7 @@ namespace microbithub {
             this.send = null
             this.onPcSet = null
             this.onEvent = null
+            this.onPortChanged = null
         }
 
         // ------------------------------------------------------------ cards
@@ -243,6 +272,9 @@ namespace microbithub {
                     this.reply(c.definition())
                     c.markReported()
                 }
+                for (const c of this.cards) {
+                    if (c.port != "") this.reply("PIN:" + c.id + "," + c.port)
+                }
                 this.reply("SYNCED:" + this.cards.length)
                 this.synced = true
             } else if (tag == "HB") {
@@ -265,6 +297,18 @@ namespace microbithub {
                     return
                 }
                 this.applySet(id, p.payload.substr(colon + 1))
+            } else if (tag == "MAP") {
+                const comma = p.payload.indexOf(",")
+                if (comma < 0) {
+                    this.log("Rejected line: MAP needs <id>,<port>")
+                    return
+                }
+                const id = p.payload.substr(0, comma)
+                if (!isValidId(id)) {
+                    this.log("Rejected line: invalid card id")
+                    return
+                }
+                this.applyMap(id, p.payload.substr(comma + 1).toUpperCase())
             } else if (tag == "ESTOP") {
                 this.estopped = true
                 this.stopMotors()
@@ -273,7 +317,7 @@ namespace microbithub {
                 this.estopped = false
                 this.event("RESUME")
             } else if (tag == "SYNCED" || tag == "CARD" || tag == "VAL" || tag == "ACK" ||
-                tag == "NAK" || tag == "LOG" || tag == "EVT") {
+                tag == "NAK" || tag == "LOG" || tag == "EVT" || tag == "PIN") {
                 this.log("Ignored " + tag)
             } else {
                 this.log("Rejected line: unknown message type " + tag)
@@ -323,6 +367,56 @@ namespace microbithub {
                 if (card.num != requested) this.reply("VAL:" + id + ":" + card.num)
             }
             if (this.onPcSet) this.onPcSet(card)
+        }
+
+        /** Rewire a card. Same rules as SimTransport._apply_map (the reference). */
+        private applyMap(id: string, port: string): void {
+            const card = this.find(id)
+            if (!card) {
+                this.reply("NAK:" + id + ",UNKNOWN")
+                return
+            }
+            if (card.port == "") {
+                this.reply("NAK:" + id + ",NO_PORT")
+                return
+            }
+            if (!canUsePort(card.type, port)) {
+                this.reply("NAK:" + id + ",BAD_PORT")
+                return
+            }
+            if (port == card.port) {
+                this.reply("PIN:" + id + "," + port)
+                return
+            }
+            let other: HubCard = null
+            for (const c of this.cards) if (c != card && c.port == port) other = c
+            if (other && !canUsePort(other.type, card.port)) {
+                this.reply("NAK:" + id + ",PORT_IN_USE")
+                return
+            }
+            // Switch off on the old ports first.
+            this.stopForRewire(card)
+            if (other) this.stopForRewire(other)
+            const old = card.port
+            card.port = port
+            if (other) other.port = old
+            if (this.onPortChanged) {
+                this.onPortChanged(card, old)
+                if (other) this.onPortChanged(other, port)
+            }
+            // Drive the new ports with the current values (0, or the servo angle).
+            card.applyNow()
+            if (other) other.applyNow()
+            this.reply("PIN:" + id + "," + port)
+            if (other) this.reply("PIN:" + other.id + "," + old)
+        }
+
+        private stopForRewire(card: HubCard): void {
+            if (!stopsOnRewire(card.type) || card.num == 0) return
+            card.num = 0
+            card.markReported()
+            card.applyNow()
+            this.reply("VAL:" + card.id + ":0")
         }
 
         /** Set every motor to 0 and tell the PC. */

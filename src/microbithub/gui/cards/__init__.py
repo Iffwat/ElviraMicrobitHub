@@ -8,6 +8,7 @@ from ...core.model import Card, CardType
 from .analog import AnalogInCard, GaugeCard
 from .base import CardWidget
 from .digital import ButtonCard, DigitalInCard, DigitalOutCard
+from .joystick import JoystickCard
 from .slider import AnalogOutCard, MotorCard, ServoCard
 from .sound import SoundCard
 from .text import GenericCard, TextInCard, TextOutCard
@@ -25,7 +26,7 @@ CARD_CLASSES: dict[CardType, type[CardWidget]] = {
     CardType.TEXT_IN: TextInCard,
     CardType.TEXT_OUT: TextOutCard,
     CardType.SOUND: SoundCard,
-    # JOYSTICK gets its drag pad in phase 6 (keyboard / gamepad drive).
+    CardType.JOYSTICK: JoystickCard,
 }
 
 

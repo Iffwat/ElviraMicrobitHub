@@ -11,6 +11,7 @@ import asyncio
 import sys
 
 import qasync
+from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QApplication
 
 from . import __version__
@@ -36,8 +37,16 @@ def run_gui(argv: list[str] | None = None, *, quit_after: float | None = None) -
     closed = asyncio.Event()
     app.aboutToQuit.connect(closed.set)
 
-    window = MainWindow()
+    from .input.gamepad import create_backend
+
+    # Remembers the theme and the last layout. The smoke test (quit_after) runs
+    # without a gamepad and without touching the user's settings.
+    smoke = quit_after is not None
+    window = MainWindow(settings=None if smoke else QSettings())
     window.show()
+    if not smoke:
+        # pygame takes a moment to load: show the window first.
+        QTimer.singleShot(200, lambda: window.attach_gamepad(create_backend()))
 
     async def auto_quit(delay: float) -> None:
         await asyncio.sleep(delay)

@@ -136,9 +136,9 @@ namespace microbithub {
     /** Bytes received over BLE that don't end in a newline yet. */
     let bleRx: Buffer
 
-    // Pins and sensors linked to cards (parallel arrays: MakeCode has no Map).
+    // Cards wired to a pin (the pin is card.port) and built-in sensors
+    // (parallel arrays: MakeCode has no Map).
     let pinCards: HubCard[]
-    let pinNumbers: HubPin[]
     let sensorCards: HubCard[]
     let sensorKinds: HubSensor[]
 
@@ -159,7 +159,6 @@ namespace microbithub {
         if (stateReady) return
         stateReady = true
         pinCards = []
-        pinNumbers = []
         sensorCards = []
         sensorKinds = []
         servoCards = [null, null, null, null, null, null, null, null]
@@ -180,6 +179,7 @@ namespace microbithub {
             hub.send = sendLine
             hub.onPcSet = dispatchPcSet
             hub.onEvent = dispatchEvent
+            hub.onPortChanged = portChanged
         }
         return hub
     }
@@ -236,6 +236,72 @@ namespace microbithub {
         return MotionBitServoChannel.S1
     }
 
+    /** "M3" -> HubMotor.M3 (the card's port). */
+    function motorOfPort(port: string): HubMotor {
+        if (port == "M2") return HubMotor.M2
+        if (port == "M3") return HubMotor.M3
+        if (port == "M4") return HubMotor.M4
+        return HubMotor.M1
+    }
+
+    /** "S5" -> 4; -1 if not a servo port. */
+    function servoIndexOfPort(port: string): number {
+        const names = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]
+        return names.indexOf(port)
+    }
+
+    function pinName(p: HubPin): string {
+        if (p == HubPin.P1) return "P1"
+        if (p == HubPin.P2) return "P2"
+        if (p == HubPin.P9) return "P9"
+        if (p == HubPin.P12) return "P12"
+        if (p == HubPin.P13) return "P13"
+        if (p == HubPin.P14) return "P14"
+        if (p == HubPin.P15) return "P15"
+        if (p == HubPin.P16) return "P16"
+        return "P0"
+    }
+
+    function pinOfPort(port: string): HubPin {
+        if (port == "P1") return HubPin.P1
+        if (port == "P2") return HubPin.P2
+        if (port == "P9") return HubPin.P9
+        if (port == "P12") return HubPin.P12
+        if (port == "P13") return HubPin.P13
+        if (port == "P14") return HubPin.P14
+        if (port == "P15") return HubPin.P15
+        if (port == "P16") return HubPin.P16
+        return HubPin.P0
+    }
+
+    /**
+     * The dashboard rewired a card (MAP). hub.ts has already set motors and
+     * outputs to 0 on the old port; here the tables that are indexed by port
+     * follow, then hub.ts drives the new port. Servo channels are swapped as a
+     * whole (smoothing state included), so a swap with another servo works.
+     */
+    function portChanged(card: HubCard, oldPort: string): void {
+        if (card.type != SERVO) return  // motors and pins read card.port directly
+        const from = servoIndexOfPort(oldPort)
+        const to = servoIndexOfPort(card.port)
+        if (from < 0 || to < 0 || servoCards[to] == card) return
+        const otherCard = servoCards[to]
+        const otherCurrent = servoCurrent[to]
+        const otherDelay = servoDelay[to]
+        servoCards[to] = card
+        servoCurrent[to] = card.num  // the servo on the new channel goes straight to the angle
+        servoDelay[to] = servoDelay[from]
+        servoLastStep[to] = 0
+        servoCards[from] = otherCard
+        servoCurrent[from] = otherCard ? otherCard.num : otherCurrent
+        servoDelay[from] = otherCard ? otherDelay : 0
+        servoLastStep[from] = 0
+        // Drive the channels now: stepServos only moves a servo whose angle changes.
+        // (Called again for a swapped servo, it returns early above: done here.)
+        motionbit.setServoPosition(servoChannel(to), card.num)
+        if (otherCard) motionbit.setServoPosition(servoChannel(from), otherCard.num)
+    }
+
     function driveMotor(m: HubMotor, speed: number): void {
         const ch = motorChannel(m)
         if (speed > 0) motionbit.runMotor(ch, MotionBitMotorDirection.Forward, speed)
@@ -278,20 +344,19 @@ namespace microbithub {
     }
 
     function writePin(card: HubCard): void {
-        for (let i = 0; i < pinCards.length; i++) {
-            if (pinCards[i] == card) {
-                if (card.type == ANALOG_OUT) pins.analogWritePin(analogPin(pinNumbers[i]), card.num)
-                else pins.digitalWritePin(digitalPin(pinNumbers[i]), card.num)
-            }
-        }
+        if (card.port == "") return
+        const pin = pinOfPort(card.port)
+        if (card.type == ANALOG_OUT) pins.analogWritePin(analogPin(pin), card.num)
+        else pins.digitalWritePin(digitalPin(pin), card.num)
     }
 
     function readInputs(): void {
         const h = theHub()
         for (let i = 0; i < pinCards.length; i++) {
             const c = pinCards[i]
-            if (c.type == ANALOG_IN) h.setNumber(c, pins.analogReadPin(analogPin(pinNumbers[i])))
-            else if (c.type == DIGITAL_IN) h.setNumber(c, pins.digitalReadPin(digitalPin(pinNumbers[i])))
+            const pin = pinOfPort(c.port)
+            if (c.type == ANALOG_IN) h.setNumber(c, pins.analogReadPin(analogPin(pin)))
+            else if (c.type == DIGITAL_IN) h.setNumber(c, pins.digitalReadPin(digitalPin(pin)))
         }
         for (let i = 0; i < sensorCards.length; i++) {
             h.setNumber(sensorCards[i], readSensor(sensorKinds[i]))
@@ -421,7 +486,9 @@ namespace microbithub {
         const card = theHub().addCard("M" + (motor + 1), MOTOR, label)
         const limit = Math.max(0, Math.min(255, maxSpeed))
         card.setRange(-limit, limit)
-        card.apply = (c: HubCard) => driveMotor(motor, c.num)
+        // The dashboard can move the card to another port (MAP): always drive card.port.
+        card.port = "M" + (motor + 1)
+        card.apply = (c: HubCard) => driveMotor(motorOfPort(c.port), c.num)
         card.applyNow()
     }
 
@@ -441,6 +508,7 @@ namespace microbithub {
         const card = theHub().addCard("S" + (servo + 1), SERVO, label)
         card.setRange(low, high)
         card.num = card.clamp(start)
+        card.port = "S" + (servo + 1)  // the servo loop moves servoCards[channel]
         servoCards[servo] = card
         servoDelay[servo] = Math.max(0, delay)
         servoCurrent[servo] = card.num
@@ -482,15 +550,14 @@ namespace microbithub {
     }
 
     function linkPin(card: HubCard, pin: HubPin): void {
+        card.port = pinName(pin)
         for (let i = 0; i < pinCards.length; i++) {
             if (pinCards[i].id == card.id) {
                 pinCards[i] = card
-                pinNumbers[i] = pin
                 return
             }
         }
         pinCards.push(card)
-        pinNumbers.push(pin)
     }
 
     /** Add a text card: messages to the dashboard, or a text box on the dashboard. */

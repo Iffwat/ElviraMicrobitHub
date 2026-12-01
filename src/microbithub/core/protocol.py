@@ -36,6 +36,7 @@ _UNESCAPE_RE = re.compile(r"%(25|2A|2C|0A|0D)", re.IGNORECASE)
 _CHECKSUM_RE = re.compile(r"\*([0-9A-Fa-f]{2})$")
 _INT_RE = re.compile(r"[+-]?\d+")
 _ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,15}")
+_PORT_RE = re.compile(r"[A-Za-z][0-9]{1,2}")
 
 
 def escape(text: str) -> str:
@@ -57,6 +58,14 @@ def _check_id(card_id: str) -> str:
     if not isinstance(card_id, str) or not _ID_RE.fullmatch(card_id):
         raise ProtocolError(f"invalid card id {card_id!r}")
     return card_id
+
+
+def _check_port(port: str) -> str:
+    """Port or pin name such as ``M3``, ``S8`` or ``P12`` (returned upper-case)."""
+    port = port.strip()
+    if not _PORT_RE.fullmatch(port):
+        raise ProtocolError(f"invalid port {port!r}")
+    return port.upper()
 
 
 def _fmt_scalar(value: Scalar | None) -> str:
@@ -170,6 +179,29 @@ class Nak:
 
 
 @dataclass(frozen=True)
+class Map:
+    """PC -> micro:bit: wire a card to another port, ``MAP:M1,M3`` (added in phase 6).
+
+    The micro:bit answers ``PIN:<id>,<port>`` (also for the card it swapped
+    with) or ``NAK:<id>,<reason>``.
+    """
+
+    card_id: str
+    port: str
+
+
+@dataclass(frozen=True)
+class Pin:
+    """micro:bit -> PC: the port a card is wired to, ``PIN:M1,M3``.
+
+    Sent for every wired card during sync (before ``SYNCED``) and after a ``MAP``.
+    """
+
+    card_id: str
+    port: str
+
+
+@dataclass(frozen=True)
 class Log:
     text: str
 
@@ -193,12 +225,14 @@ Message = (
     | Value
     | Ack
     | Nak
+    | Map
+    | Pin
     | Log
     | Event
 )
 
 #: Messages that get a checksum by default when encoded.
-CHECKSUM_BY_DEFAULT = (Set, EStop, Resume)
+CHECKSUM_BY_DEFAULT = (Set, EStop, Resume, Map)
 
 
 # --------------------------------------------------------------------------
@@ -240,6 +274,10 @@ def _body(msg: Message) -> str:
             return f"ACK:{_check_id(cid)}"
         case Nak(card_id=cid, reason=r):
             return f"NAK:{_check_id(cid)},{escape(r)}"
+        case Map(card_id=cid, port=port):
+            return f"MAP:{_check_id(cid)},{_check_port(port)}"
+        case Pin(card_id=cid, port=port):
+            return f"PIN:{_check_id(cid)},{_check_port(port)}"
         case Log(text=t):
             return f"LOG:{escape(t)}"
         case Event(name=n):
@@ -319,6 +357,12 @@ def decode(line: str) -> Message:
         case "NAK":
             cid, _, reason = payload.partition(",")
             return Nak(_check_id(cid), unescape(reason))
+        case "MAP" | "PIN":
+            cid, sep, port = payload.partition(",")
+            if not sep:
+                raise ProtocolError(f"{tag} needs '<id>,<port>', got {payload!r}")
+            cls = Map if tag == "MAP" else Pin
+            return cls(_check_id(cid), _check_port(port))
         case "LOG":
             return Log(unescape(payload))
         case "EVT":

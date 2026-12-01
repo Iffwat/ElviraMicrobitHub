@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import math
 
-from ..core.model import Card, CardType
+from ..core.model import Card, CardType, ports_for
 from ..core.protocol import (
     PROTOCOL_VERSION,
     Ack,
@@ -19,8 +19,10 @@ from ..core.protocol import (
     Heartbeat,
     Hello,
     Log,
+    Map,
     Message,
     Nak,
+    Pin,
     ProtocolError,
     Resume,
     Set,
@@ -43,17 +45,21 @@ _STREAMED = frozenset(
     }
 )
 _DEADBAND_TYPES = frozenset({CardType.ANALOG_IN, CardType.GAUGE})
+#: Cards set to 0 before they move to another port (nothing keeps running on the old one).
+_STOP_ON_REWIRE = frozenset(
+    {CardType.MOTOR, CardType.ANALOG_OUT, CardType.DIGITAL_OUT, CardType.BUTTON}
+)
 
 
 def demo_cards() -> list[Card]:
     """A typical Motion:bit robot setup."""
     return [
-        Card("M1", CardType.MOTOR, 0, label="Left wheel"),
-        Card("M2", CardType.MOTOR, 0, label="Right wheel"),
-        Card("S1", CardType.SERVO, 90, min=20, max=160, label="Gripper"),
-        Card("A1", CardType.ANALOG_IN, 0, label="Light sensor"),
-        Card("D1", CardType.DIGITAL_IN, 0, label="Bumper"),
-        Card("D2", CardType.DIGITAL_OUT, 0, label="Headlight"),
+        Card("M1", CardType.MOTOR, 0, label="Left wheel", port="M1"),
+        Card("M2", CardType.MOTOR, 0, label="Right wheel", port="M2"),
+        Card("S1", CardType.SERVO, 90, min=20, max=160, label="Gripper", port="S1"),
+        Card("A1", CardType.ANALOG_IN, 0, label="Light sensor", port="P0"),
+        Card("D1", CardType.DIGITAL_IN, 0, label="Bumper", port="P1"),
+        Card("D2", CardType.DIGITAL_OUT, 0, label="Headlight", port="P12"),
         Card("T1", CardType.TEXT_IN, "", label="Status"),
         Card("T2", CardType.TEXT_OUT, "", label="Message"),
         Card("B1", CardType.SOUND, "", label="Alarm"),
@@ -213,6 +219,9 @@ class SimTransport(Transport):
                 for c in self.cards.values():
                     self._reply(CardDef(c.id, c.type, c.value, c.min, c.max, c.label))
                     self._reported[c.id] = c.value
+                for c in self.cards.values():
+                    if c.port:
+                        self._reply(Pin(c.id, c.port))
                 self._reply(Synced(len(self.cards)))
                 self._synced = True
             case Heartbeat(seq=seq):
@@ -221,6 +230,8 @@ class SimTransport(Transport):
                 self._reply(Heartbeat(seq))
             case Set(card_id=cid, value=raw):
                 self._apply_set(cid, raw)
+            case Map(card_id=cid, port=port):
+                self._apply_map(cid, port)
             case EStop():
                 self.estopped = True
                 self._stop_motors()
@@ -262,6 +273,37 @@ class SimTransport(Transport):
             self._reply(Value(cid, value))
         if card.type is CardType.TEXT_OUT:
             self._reply(Log(f"{cid} received text: {value}"))
+
+    def _apply_map(self, cid: str, port: str) -> None:
+        """Rewire a card. Same rules as Hub.applyMap in firmware/makecode/hub.ts."""
+        card = self.cards.get(cid)
+        if card is None:
+            self._reply(Nak(cid, "UNKNOWN"))
+            return
+        if not card.port:
+            self._reply(Nak(cid, "NO_PORT"))
+            return
+        if port not in ports_for(card.type):
+            self._reply(Nak(cid, "BAD_PORT"))
+            return
+        if port == card.port:
+            self._reply(Pin(cid, port))
+            return
+        other = next((c for c in self.cards.values() if c is not card and c.port == port), None)
+        if other is not None and card.port not in ports_for(other.type):
+            self._reply(Nak(cid, "PORT_IN_USE"))
+            return
+        for c in (card, other):
+            if c is not None and c.type in _STOP_ON_REWIRE and c.value != 0:
+                c.value = 0
+                self._reported[c.id] = 0
+                self._reply(Value(c.id, 0))
+        old = card.port
+        card.port = port
+        self._reply(Pin(cid, port))
+        if other is not None:
+            other.port = old
+            self._reply(Pin(other.id, old))
 
     def _stop_motors(self) -> None:
         for c in self.cards.values():

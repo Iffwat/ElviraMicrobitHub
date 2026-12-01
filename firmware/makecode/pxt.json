@@ -1,6 +1,6 @@
 {
     "name": "microbithub",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Connect a micro:bit + Cytron Motion:bit robot to the MicrobitHub dashboard over USB or Bluetooth (protocol v2, watchdog, E-stop).",
     "license": "MIT",
     "dependencies": {

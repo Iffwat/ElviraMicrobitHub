@@ -28,6 +28,7 @@ _PAIRS = (
     ("latency_updated", "latencyUpdated"),
     ("link_lost", "linkLost"),
     ("link_restored", "linkRestored"),
+    ("port_changed", "portChanged"),
     ("error", "error"),
 )
 
@@ -44,6 +45,7 @@ class SessionBridge(QObject):
     latencyUpdated = QtSignal(float)
     linkLost = QtSignal()
     linkRestored = QtSignal()
+    portChanged = QtSignal(object)  # Card
     error = QtSignal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:

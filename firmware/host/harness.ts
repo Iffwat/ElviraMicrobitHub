@@ -65,14 +65,15 @@ namespace microbithub.host {
     /** The simulator's demo_cards(), declared the way a robot program would. */
     export function demoHub(): Hub {
         const hub = new Hub("MicrobitHub-Host")
-        hub.addCard("M1", MOTOR, "Left wheel")
-        hub.addCard("M2", MOTOR, "Right wheel")
+        hub.addCard("M1", MOTOR, "Left wheel").port = "M1"
+        hub.addCard("M2", MOTOR, "Right wheel").port = "M2"
         const s1 = hub.addCard("S1", SERVO, "Gripper")
         s1.setRange(20, 160)
         s1.num = 90
-        hub.addCard("A1", ANALOG_IN, "Light sensor")
-        hub.addCard("D1", DIGITAL_IN, "Bumper")
-        hub.addCard("D2", DIGITAL_OUT, "Headlight")
+        s1.port = "S1"
+        hub.addCard("A1", ANALOG_IN, "Light sensor").port = "P0"
+        hub.addCard("D1", DIGITAL_IN, "Bumper").port = "P1"
+        hub.addCard("D2", DIGITAL_OUT, "Headlight").port = "P12"
         hub.addCard("T1", TEXT_IN, "Status")
         hub.addCard("T2", TEXT_OUT, "Message")
         hub.addCard("B1", SOUND, "Alarm")

@@ -27,8 +27,10 @@ from .protocol import (
     Heartbeat,
     Hello,
     Log,
+    Map,
     Message,
     Nak,
+    Pin,
     ProtocolError,
     Resume,
     Set,
@@ -40,6 +42,16 @@ from .protocol import (
 )
 
 log = logging.getLogger(__name__)
+
+
+#: NAK reasons for MAP, in words.
+_MAP_REASONS = {
+    "UNKNOWN": "no such card",
+    "NO_PORT": "this card is not wired to a port",
+    "BAD_PORT": "this kind of card cannot use that port",
+    "PORT_IN_USE": "the port is used by a card that cannot swap",
+    "REPLAY": "a replay cannot be rewired",
+}
 
 
 class SessionState(StrEnum):
@@ -69,6 +81,7 @@ class DeviceSession:
     ``latency_updated(ms)``   heartbeat round-trip time
     ``link_lost()``           nothing received for ``link_timeout`` s
     ``link_restored()``       data arrives again after ``link_lost``
+    ``port_changed(card)``    the micro:bit reported the port a card is wired to
     ``error(text)``           protocol errors, NAKs, missing ACKs
     ========================  ===========================================
     """
@@ -107,11 +120,14 @@ class DeviceSession:
         self.latency_updated = Signal()
         self.link_lost = Signal()
         self.link_restored = Signal()
+        self.port_changed = Signal()
         self.error = Signal()
 
         self._hello_fut: asyncio.Future[Hello] | None = None
         self._synced_fut: asyncio.Future[int] | None = None
         self._pending: dict[str, asyncio.Future[bool]] = {}
+        #: card id -> (wanted port, future) for MAP requests waiting for PIN / NAK.
+        self._map_pending: dict[str, tuple[str, asyncio.Future[bool]]] = {}
         self._hb_task: asyncio.Task | None = None
         self._hb_seq = 0
         self._hb_sent: dict[int, float] = {}
@@ -225,6 +241,48 @@ class DeviceSession:
             if self._pending.get(card_id) is fut:
                 del self._pending[card_id]
 
+    async def set_port(self, card_id: str, port: str) -> bool:
+        """Wire a card to another Motion:bit port or pin (``MAP``).
+
+        If another card already uses ``port``, the micro:bit swaps the two (when
+        both can use each other's port). Motors and outputs involved are set to
+        0 first. Returns True when the micro:bit confirms with ``PIN``, False on
+        ``NAK`` (reason in ``error``) or when it never answers.
+
+        Raises ``KeyError`` for an unknown card and ``SessionError`` if not connected.
+        Send it while the card's controls are idle: ``NAK`` names only the card,
+        so it also answers a ``SET`` still waiting for its ``ACK``.
+        """
+        card = self.cards[card_id]
+        if not self.is_ready:
+            raise SessionError("not connected")
+        port = port.strip().upper()
+        if card.port == port:
+            return True
+        loop = asyncio.get_running_loop()
+        old = self._map_pending.get(card_id)
+        if old is not None and not old[1].done():
+            old[1].set_result(False)
+        fut: asyncio.Future[bool] = loop.create_future()
+        self._map_pending[card_id] = (port, fut)
+        line = encode(Map(card_id, port))
+        try:
+            for _attempt in range(1 + self.ack_retries):
+                await self.transport.send_line(line)
+                try:
+                    return await asyncio.wait_for(asyncio.shield(fut), self.ack_timeout)
+                except TimeoutError:
+                    if fut.done():
+                        return fut.result()
+            self.error.emit(
+                f"No answer to rewiring {card_id} after {1 + self.ack_retries} attempts"
+            )
+            return False
+        finally:
+            entry = self._map_pending.get(card_id)
+            if entry is not None and entry[1] is fut:
+                del self._map_pending[card_id]
+
     async def estop(self) -> None:
         """Emergency stop: the micro:bit stops all motors until :meth:`resume`."""
         await self._send(EStop())
@@ -256,6 +314,10 @@ class DeviceSession:
             if not fut.done():
                 fut.set_result(False)
         self._pending.clear()
+        for _port, fut in self._map_pending.values():
+            if not fut.done():
+                fut.set_result(False)
+        self._map_pending.clear()
         for fut in (self._hello_fut, self._synced_fut):
             if fut is not None and not fut.done():
                 fut.set_exception(SessionError("connection lost"))
@@ -352,13 +414,30 @@ class DeviceSession:
                 fut = self._pending.get(cid)
                 if fut is not None and not fut.done():
                     fut.set_result(False)
-                self.error.emit(f"{cid} rejected: {reason or 'no reason'}")
+                mapping = self._map_pending.get(cid)
+                if mapping is not None and not mapping[1].done():
+                    mapping[1].set_result(False)
+                    self.error.emit(
+                        f"{cid} cannot move to {mapping[0]}: {_MAP_REASONS.get(reason, reason)}"
+                    )
+                else:
+                    self.error.emit(f"{cid} rejected: {reason or 'no reason'}")
                 if reason == "ESTOP" and not self.estopped:
                     # The device was already E-stopped before we connected (a real
                     # micro:bit keeps its state between connections): show it, so
                     # the user gets the RESUME button instead of silent refusals.
                     self.estopped = True
                     self.event_received.emit("ESTOP")
+            case Pin(card_id=cid, port=port):
+                card = self.cards.get(cid)
+                if card is None:
+                    log.debug("port for unknown card %s ignored", cid)
+                    return
+                card.port = port
+                self.port_changed.emit(card)
+                mapping = self._map_pending.get(cid)
+                if mapping is not None and not mapping[1].done():
+                    mapping[1].set_result(mapping[0] == port)
             case Heartbeat(seq=seq):
                 sent = self._hb_sent.pop(seq, None)
                 if sent is not None:
