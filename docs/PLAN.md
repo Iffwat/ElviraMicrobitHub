@@ -120,6 +120,7 @@ Kept human-readable, like MakerLink, so it is easy to debug in a serial monitor.
 | `SET:M1:-200*4F` | Set a value (motor, servo, stream, text) |
 | `ESTOP` | Stop all motors immediately and hold servos |
 | `RESUME` | Clear the E-stop |
+| `MAP:M1,M3*cs` | Wire card M1 to another Motion:bit port or pin (*added in phase 6*) |
 
 ### micro:bit → PC
 | Message | Meaning |
@@ -130,6 +131,7 @@ Kept human-readable, like MakerLink, so it is easy to debug in a serial monitor.
 | `VAL:A1:512` | Value update |
 | `ACK:<id>` / `NAK:<id>,<reason>` | Confirms or rejects a `SET` |
 | `HB:<n>` | Heartbeat echo, used to measure latency |
+| `PIN:M1,M3` | The port/pin a card is wired to: sent during sync and after `MAP` (*phase 6*) |
 | `LOG:<text>` | Line for the terminal |
 | `EVT:<name>` | Events (button A pressed, E-stop triggered by the watchdog …) |
 
@@ -265,4 +267,5 @@ much easier to debug. BLE is the hardest part on Windows.
 | 3. Firmware v2 | ✅ **Done**: conformance passes on a real micro:bit V2 (V2 only) | [phase-3-firmware.md](phases/phase-3-firmware.md) |
 | 4. USB serial | ✅ **Done**: robot driven from the GUI over USB; unplug stops it | [phase-4-usb-serial.md](phases/phase-4-usb-serial.md) |
 | 5. Bluetooth | ✅ **Done**: robot driven over BLE; link loss stops it in 0.82 s; auto-reconnect | [phase-5-bluetooth.md](phases/phase-5-bluetooth.md) |
-| 6–8 | Coming soon | see [docs/README.md](README.md) |
+| 6. Polish | ✅ **Done** in software: profiles, edit mode, CSV, record/replay, sounds, themes, WASD + gamepad drive (robot/gamepad test pending) | [phase-6-polish.md](phases/phase-6-polish.md) |
+| 7–8 | Coming soon | see [docs/README.md](README.md) |

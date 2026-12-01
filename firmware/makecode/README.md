@@ -58,6 +58,11 @@ later; the dashboard sees them on its next connect.
   or a push button (1 while held).
 * **Sensor cards** send temperature, light level, compass heading or
   acceleration automatically. The compass asks for calibration on first use.
+* **Wiring from the dashboard** (firmware 0.2.0): the dashboard can move a card
+  to another port or pin without reflashing, e.g. motor card M1 to port M3, or
+  input card A1 from P1 to P2. The card keeps its name, so blocks like
+  `run motor M1` follow it. The micro:bit forgets this when it restarts; the
+  dashboard sends the layout's wiring again on every connect.
 
 ## Protocol
 
@@ -65,9 +70,10 @@ Text lines, protocol v2, the same over USB (115200 baud) and Bluetooth UART.
 Type them in a serial monitor to test without the dashboard:
 
 ```
-HELLO:2        →  HELLO:2,MicrobitHub-<name>,0.1.0
-SYNC           →  CARD:… lines, then SYNCED:<count>
+HELLO:2        →  HELLO:2,MicrobitHub-<name>,0.2.0
+SYNC           →  CARD:… lines, PIN:<id>,<port> lines, then SYNCED:<count>
 SET:M1:120     →  ACK:M1
+MAP:M1,M3      →  PIN:M1,M3   (or NAK:M1,<reason>; a taken port swaps)
 ESTOP          →  VAL:M1:0, EVT:ESTOP
 ```
 

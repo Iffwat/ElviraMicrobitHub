@@ -53,6 +53,29 @@ DEFAULT_RANGES: dict[CardType, tuple[int, int]] = {
 }
 
 
+#: Motion:bit ports and micro:bit pins a card can be wired to (see ``MAP:``).
+#: The pins are the ones the firmware blocks offer; analog input works on P0-P2 only.
+MOTOR_PORTS = ("M1", "M2", "M3", "M4")
+SERVO_PORTS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
+PINS = ("P0", "P1", "P2", "P9", "P12", "P13", "P14", "P15", "P16")
+ANALOG_IN_PINS = ("P0", "P1", "P2")
+
+_PORTS: dict[CardType, tuple[str, ...]] = {
+    CardType.MOTOR: MOTOR_PORTS,
+    CardType.SERVO: SERVO_PORTS,
+    CardType.ANALOG_IN: ANALOG_IN_PINS,
+    CardType.ANALOG_OUT: PINS,
+    CardType.DIGITAL_IN: PINS,
+    CardType.DIGITAL_OUT: PINS,
+    CardType.BUTTON: PINS,
+}
+
+
+def ports_for(card_type: CardType) -> tuple[str, ...]:
+    """Ports/pins a card of this type may be wired to (empty: cannot be rewired)."""
+    return _PORTS.get(CardType(card_type), ())
+
+
 @dataclass
 class Card:
     """One dashboard item declared by the micro:bit."""
@@ -63,6 +86,9 @@ class Card:
     min: int | None = None
     max: int | None = None
     label: str = ""
+    #: Motion:bit port or pin the card is wired to on the micro:bit, as reported
+    #: by ``PIN:`` (None: not wired, e.g. a text card or a pin-less input).
+    port: str | None = None
 
     def __post_init__(self) -> None:
         self.type = CardType(self.type)

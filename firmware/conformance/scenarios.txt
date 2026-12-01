@@ -6,7 +6,7 @@
 # so the micro:bit firmware answers exactly like SimTransport.
 #
 # Every scenario starts with a fresh device declaring the simulator's demo
-# cards (M1 M2 S1 A1 D1 D2 T1 T2 B1). Lines:
+# cards (M1 M2 S1 A1 D1 D2 T1 T2 B1), wired to M1 M2 S1 P0 P1 P12. Lines:
 #   === name      start a scenario
 #   > LINE        PC sends LINE
 #   >> LINE       PC sends LINE with its checksum appended (*XX)
@@ -28,6 +28,12 @@
 < CARD:T1,TEXT_IN,,,,Status
 < CARD:T2,TEXT_OUT,,,,Message
 < CARD:B1,SOUND,,,,Alarm
+< PIN:M1,M1
+< PIN:M2,M2
+< PIN:S1,S1
+< PIN:A1,P0
+< PIN:D1,P1
+< PIN:D2,P12
 < SYNCED:9
 
 === heartbeat echo, lower-case tag accepted
@@ -171,6 +177,12 @@
 < {any}
 < {any}
 < {any}
+< {any}
+< {any}
+< {any}
+< {any}
+< {any}
+< {any}
 < SYNCED:9
 ! A1 700
 ~ 150
@@ -189,3 +201,75 @@
 ! T1 all good, 100%
 ~ 150
 < VAL:T1:all good%2C 100%25
+
+# ---------------------------------------------------------------- rewiring
+# MAP:<id>,<port> moves a card to another Motion:bit port or pin. The device
+# answers PIN:<id>,<port> or NAK:<id>,<reason>. Motors and outputs involved
+# are set to 0 first. A port taken by a card that can use the old port swaps.
+
+=== rewire a motor to a free port
+>> MAP:M1,M3
+< PIN:M1,M3
+>> SET:M1:120
+< ACK:M1
+
+=== rewiring a running motor stops it first
+>> SET:M1:200
+< ACK:M1
+>> MAP:M1,M4
+< VAL:M1:0
+< PIN:M1,M4
+
+=== taken port swaps the two motors
+>> SET:M2:-80
+< ACK:M2
+>> MAP:M1,M2
+< VAL:M2:0
+< PIN:M1,M2
+< PIN:M2,M1
+
+=== same port is confirmed, lower-case port accepted
+> MAP:M1,M1
+< PIN:M1,M1
+> MAP:D2,p13
+< PIN:D2,P13
+
+=== servo moves to another channel and keeps its angle
+>> MAP:S1,S5
+< PIN:S1,S5
+>> MAP:S1,M2
+< NAK:S1,BAD_PORT
+
+=== pin rules
+>> MAP:A1,P2
+< PIN:A1,P2
+>> MAP:A1,P9
+< NAK:A1,BAD_PORT
+>> MAP:D2,P1
+< PIN:D2,P1
+< PIN:D1,P12
+>> MAP:D1,P2
+< NAK:D1,PORT_IN_USE
+
+=== output is switched off before it moves
+>> SET:D2:1
+< ACK:D2
+>> MAP:D2,P16
+< VAL:D2:0
+< PIN:D2,P16
+
+=== cards that cannot be rewired
+>> MAP:T1,P0
+< NAK:T1,NO_PORT
+>> MAP:X9,M1
+< NAK:X9,UNKNOWN
+>> MAP:M1,M7
+< NAK:M1,BAD_PORT
+> MAP:M1
+< LOG:Rejected line: {any}
+
+=== rewiring works during an emergency stop
+> ESTOP
+< EVT:ESTOP
+>> MAP:M1,M3
+< PIN:M1,M3

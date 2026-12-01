@@ -120,6 +120,12 @@ class ButtonCard(CardWidget):
         self.commit(0)
         self.end_interaction()
 
+    def release_controls(self) -> None:
+        if self.button.isDown():
+            self.button.setDown(False)
+            self._on_released()  # sends 0
+        super().release_controls()
+
     def set_live(self, live: bool) -> None:
         if not live and self.button.isDown():
             self.button.setDown(False)

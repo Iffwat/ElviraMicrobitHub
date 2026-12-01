@@ -5,9 +5,11 @@
 Python dashboard for controlling and monitoring a micro:bit + Cytron Motion:bit robot
 over Bluetooth or USB. Inspired by MakerLink.
 
-**Status:** Phases 0–5 complete: core, simulator, the dashboard GUI, the micro:bit firmware
-(`firmware/makecode`), USB serial and Bluetooth. Run the app and pick **Bluetooth** or
-**USB serial** (with the firmware on a micro:bit) or **Simulator**, then press **Connect**.
+**Status:** Phases 0–6 complete: core, simulator, the dashboard GUI, the micro:bit firmware
+(`firmware/makecode`), USB serial, Bluetooth, and polish (layout profiles and edit mode,
+CSV logging, record/replay, offline sounds, dark/light themes, WASD and gamepad driving).
+Run the app and pick **Bluetooth** or **USB serial** (with the firmware on a micro:bit) or
+**Simulator**, then press **Connect**. Hold **W A S D** to drive; **Space** stops.
 
 ## Quick start
 

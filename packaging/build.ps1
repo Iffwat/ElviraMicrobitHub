@@ -20,6 +20,7 @@ try {
         --name MicrobitHub `
         --specpath build --workpath build/pyinstaller --distpath dist `
         --exclude-module pytest --exclude-module tkinter `
+        --collect-data microbithub `
         packaging/run_microbithub.py
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
 

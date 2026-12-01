@@ -137,7 +137,7 @@ def test_sensor_values_reach_the_cards(run):
         assert window.card_widget("A1").samples[-1][1] == 700.0
 
         played = []
-        window.card_widget("B1").player = played.append
+        window.card_widget("B1").player.play = lambda name, loop: played.append(name)
         sim._emit_line(encode(Value("B1", "PLAY:SIREN:ONCE")))
         assert played == ["SIREN"]
         await window.disconnect_device()

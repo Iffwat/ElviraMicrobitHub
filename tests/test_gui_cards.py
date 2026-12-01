@@ -10,6 +10,7 @@ from microbithub.gui.card_grid import CardGrid
 from microbithub.gui.cards import create_card_widget
 from microbithub.gui.cards.analog import AnalogInCard, GaugeCard
 from microbithub.gui.cards.digital import ButtonCard, DigitalInCard, DigitalOutCard
+from microbithub.gui.cards.joystick import JoystickCard
 from microbithub.gui.cards.slider import MotorCard, ServoCard
 from microbithub.gui.cards.sound import SoundCard, SoundCommand, parse_sound
 from microbithub.gui.cards.text import GenericCard, TextInCard, TextOutCard
@@ -48,7 +49,7 @@ def test_widget_classes():
         CardType.TEXT_IN: TextInCard,
         CardType.TEXT_OUT: TextOutCard,
         CardType.SOUND: SoundCard,
-        CardType.JOYSTICK: GenericCard,
+        CardType.JOYSTICK: JoystickCard,
     }
     for card_type, cls in expected.items():
         assert type(create_card_widget(Card("X1", card_type))) is cls
@@ -186,24 +187,51 @@ def test_parse_sound(value, expected):
     assert parse_sound(value) == expected
 
 
+class FakePlayer:
+    def __init__(self):
+        self.played = []
+        self.looping = False
+
+    def play(self, name, loop):
+        self.played.append(name)
+        self.looping = loop
+
+    def stop(self):
+        self.looping = False
+
+
 def test_sound_card_plays_loops_and_mutes():
     sound = SoundCard(Card("B1", CardType.SOUND))
-    played = []
-    sound.player = played.append
+    player = sound.player = FakePlayer()
 
     sound.show_value("PLAY:CHIME:ONCE")
-    assert played == ["CHIME"] and sound.playing is None
+    assert player.played == ["CHIME"] and sound.playing is None and not player.looping
 
     sound.show_value("PLAY:SIREN:LOOP")
-    assert played[-1] == "SIREN" and sound._loop_timer.isActive()
+    assert player.played[-1] == "SIREN" and player.looping
     assert "looping" in sound.status_label.text()
     sound.show_value("STOP")
-    assert not sound._loop_timer.isActive()
+    assert not player.looping
     assert sound.status_label.text() == "silent"
 
     sound.mute.setChecked(True)
     sound.show_value("PLAY:SIREN:LOOP")
-    assert len(played) == 2 and "muted" in sound.status_label.text()
+    assert len(player.played) == 2 and "muted" in sound.status_label.text()
+
+
+def test_bundled_sounds_exist_and_unknown_names_beep(qapp):
+    from microbithub.gui.sounds import BUNDLED_SOUNDS, SoundPlayer, sound_file
+
+    for name in BUNDLED_SOUNDS:
+        path = sound_file(name)
+        assert path is not None and path.stat().st_size > 1000
+    assert sound_file("HONK") is None
+
+    player = SoundPlayer()
+    player.play("HONK", loop=True)
+    assert player.last_backend == "beep" and player._beep_timer.isActive()
+    player.stop()
+    assert not player._beep_timer.isActive()
 
 
 def test_cards_disabled_when_not_live():

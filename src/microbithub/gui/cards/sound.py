@@ -1,18 +1,16 @@
 """Sound card: the micro:bit asks the PC to play a sound.
 
 Values: ``PLAY:<NAME>[:ONCE|LOOP]`` or ``STOP`` (empty also means stop).
-Bundled sound files arrive in phase 6; until then every sound is the system
-beep (once, or once per second while looping).
+SIREN, CHIME and BEEP are bundled sound files; any other name plays the system
+beep (once, or once per second while looping). See :mod:`..sounds`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication,
     QCheckBox,
     QHBoxLayout,
     QLabel,
@@ -22,9 +20,8 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.model import Card, Scalar
+from ..sounds import Player, SoundPlayer
 from .base import CardWidget
-
-LOOP_INTERVAL_MS = 1000
 
 
 @dataclass(frozen=True)
@@ -51,8 +48,8 @@ def parse_sound(value: object) -> SoundCommand | None:
 class SoundCard(CardWidget):
     def __init__(self, card: Card, parent: QWidget | None = None) -> None:
         super().__init__(card, parent)
-        #: Plays one sound; replaced in tests. Phase 6 swaps in real sound files.
-        self.player: Callable[[str], None] = lambda _name: QApplication.beep()
+        #: Plays the sounds; tests replace it with a fake.
+        self.player: Player = SoundPlayer(self)
         self.playing: SoundCommand | None = None
         self.play_count = 0
 
@@ -74,10 +71,6 @@ class SoundCard(CardWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.status_label)
         layout.addLayout(row)
-
-        self._loop_timer = QTimer(self)
-        self._loop_timer.setInterval(LOOP_INTERVAL_MS)
-        self._loop_timer.timeout.connect(self._play_once)
         self._show_status()
 
     def update_card(self, card: Card) -> None:
@@ -98,11 +91,10 @@ class SoundCard(CardWidget):
             self.stop()
             self.status_label.setText(f"♪ {cmd.name} (muted)")
             return
-        self._loop_timer.stop()
         self.playing = cmd
-        self._play_once()
+        self.play_count += 1
+        self.player.play(cmd.name, cmd.loop)
         if cmd.loop:
-            self._loop_timer.start()
             self._show_status()
         else:
             self.playing = None
@@ -113,7 +105,7 @@ class SoundCard(CardWidget):
             self.stop()
 
     def stop(self) -> None:
-        self._loop_timer.stop()
+        self.player.stop()
         self.playing = None
         self._show_status()
 
@@ -121,13 +113,6 @@ class SoundCard(CardWidget):
         super().set_live(live)
         if not live:
             self.stop()
-
-    def _play_once(self) -> None:
-        if self.mute.isChecked():
-            self.stop()
-            return
-        self.play_count += 1
-        self.player(self.playing.name if self.playing else "")
 
     def _show_status(self) -> None:
         if self.playing is not None and self.playing.loop:

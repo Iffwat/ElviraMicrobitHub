@@ -8,14 +8,16 @@ dynamic = ["version"]  # single source: src/microbithub/__init__.py
 description = "Python dashboard for controlling and monitoring a micro:bit + Motion:bit robot"
 readme = "README.md"
 requires-python = ">=3.12"
-# The core (protocol, session, simulator) uses only the standard library.
-# Profile dependencies are added in their phase.
+# The core protocol, session and simulator use only the standard library;
+# layout profiles use pydantic.
 dependencies = [
     "PySide6>=6.7",
     "pyqtgraph>=0.13.7",
     "qasync>=0.27",
     "pyserial>=3.5",  # USB serial transport (phase 4)
     "bleak>=1.0",  # Bluetooth transport (phase 5)
+    "pydantic>=2.7",  # layout profiles (phase 6)
+    "pygame>=2.6",  # gamepad driving (phase 6; joystick module only)
 ]
 
 [project.optional-dependencies]
@@ -37,6 +39,9 @@ microbithub = "microbithub.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+microbithub = ["assets/sounds/*.wav"]
 
 [tool.setuptools.dynamic]
 version = { attr = "microbithub.__version__" }

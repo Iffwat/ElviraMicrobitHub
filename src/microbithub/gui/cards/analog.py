@@ -7,7 +7,7 @@ from collections import deque
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
@@ -39,7 +39,6 @@ class AnalogInCard(CardWidget):
         self.value_label.setStyleSheet("font-size: 26px; font-weight: 600;")
 
         self.plot = pg.PlotWidget()
-        self.plot.setBackground(self.palette().color(QPalette.ColorRole.Base))
         self.plot.setMenuEnabled(False)
         self.plot.setMouseEnabled(x=False, y=False)
         self.plot.hideButtons()
@@ -48,6 +47,7 @@ class AnalogInCard(CardWidget):
         if card.min is not None and card.max is not None and card.min < card.max:
             self.plot.setYRange(card.min, card.max, padding=0.05)
         self.curve = self.plot.plot(pen=pg.mkPen("#2f80ed", width=2))
+        self._apply_palette()
 
         layout = QHBoxLayout(self)
         layout.addWidget(self.value_label)
@@ -62,6 +62,21 @@ class AnalogInCard(CardWidget):
         self.value_label.setText(str(value))
         if isinstance(value, int):
             self.samples.append((time.monotonic(), float(value)))
+
+    def _apply_palette(self) -> None:
+        """Chart colours follow the theme (pyqtgraph does not read the palette)."""
+        pal = self.palette()
+        self.plot.setBackground(pal.color(QPalette.ColorRole.Base))
+        axis_colour = pal.color(QPalette.ColorRole.Mid)
+        for name in ("left", "bottom"):
+            axis = self.plot.getAxis(name)
+            axis.setPen(axis_colour)
+            axis.setTextPen(pal.color(QPalette.ColorRole.Text))
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "plot"):
+            self._apply_palette()
 
     def set_live(self, live: bool) -> None:
         super().set_live(live)
