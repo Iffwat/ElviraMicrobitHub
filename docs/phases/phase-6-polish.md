@@ -50,7 +50,17 @@ sends `PIN:<id>,<port>` for every wired card, before `SYNCED`. Nine new conforma
 scenarios cover the rules; the simulator and the firmware logic run the same file.
 
 Example program: [`firmware/examples/robot`](../../firmware/examples/robot/README.md), a commented robot
-using every card type (CI compiles it against the extension in the same commit).
+using every card type, and [`firmware/examples/basic`](../../firmware/examples/basic/README.md),
+only **start MicrobitHub** (CI compiles both against the extension in the same commit).
+
+## Basic micro:bit cards
+
+A program that adds no cards gets the micro:bit itself on the dashboard: `start()` calls
+`addBasicCards()` (also a block, **add basic micro:bit cards**, to combine it with other
+cards). It adds buttons A / B and the touch logo (DIGITAL_IN cards without a pin, fed from
+the new sensor kinds `ButtonA`, `ButtonB`, `LogoTouch`), analog inputs P0–P2 (rewirable),
+temperature, light level, acceleration X / Y / Z, and a LEDS text box that scrolls on the
+LED matrix. The compass is left out because its first read starts the calibration game.
 
 ## Driving safety
 

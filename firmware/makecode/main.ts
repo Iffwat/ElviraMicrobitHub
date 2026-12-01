@@ -98,7 +98,13 @@ enum HubSensor {
     //% block="acceleration Z (mg)"
     AccelZ,
     //% block="acceleration strength (mg)"
-    AccelStrength
+    AccelStrength,
+    //% block="button A (1 = pressed)"
+    ButtonA,
+    //% block="button B (1 = pressed)"
+    ButtonB,
+    //% block="logo touch (1 = touched)"
+    LogoTouch
 }
 
 enum HubSound {
@@ -340,6 +346,9 @@ namespace microbithub {
         if (s == HubSensor.AccelX) return input.acceleration(Dimension.X)
         if (s == HubSensor.AccelY) return input.acceleration(Dimension.Y)
         if (s == HubSensor.AccelZ) return input.acceleration(Dimension.Z)
+        if (s == HubSensor.ButtonA) return input.buttonIsPressed(Button.A) ? 1 : 0
+        if (s == HubSensor.ButtonB) return input.buttonIsPressed(Button.B) ? 1 : 0
+        if (s == HubSensor.LogoTouch) return input.logoIsPressed() ? 1 : 0
         return input.acceleration(Dimension.Strength)
     }
 
@@ -432,7 +441,8 @@ namespace microbithub {
     export function start(): void {
         if (started) return
         started = true
-        theHub()
+        // A program without cards still gets a useful dashboard.
+        if (theHub().cards.length == 0) addBasicCards()
 
         serial.redirectToUSB()
         serial.setBaudRate(BaudRate.BaudRate115200)
@@ -575,7 +585,12 @@ namespace microbithub {
     //% expandableArgumentMode="toggle" inlineInputMode=inline
     //% group="Setup" weight=85
     export function addSensor(id: string, sensor: HubSensor, label: string = ""): void {
-        const card = theHub().addCard(id, SENSOR_BUILTIN, label)
+        watchSensor(theHub().addCard(id, SENSOR_BUILTIN, label), sensor)
+    }
+
+    /** Reads ``sensor`` into ``card`` 20 times per second (replaces an older entry). */
+    function watchSensor(card: HubCard, sensor: HubSensor): void {
+        const id = card.id
         for (let i = 0; i < sensorCards.length; i++) {
             if (sensorCards[i].id == id) {
                 sensorCards[i] = card
@@ -585,6 +600,34 @@ namespace microbithub {
         }
         sensorCards.push(card)
         sensorKinds.push(sensor)
+    }
+
+    /**
+     * Add cards for the micro:bit itself, no wiring needed: buttons A and B and
+     * the touch logo (shown as lights), pins P0, P1 and P2 (analog, 0..1023),
+     * temperature, light level, acceleration X / Y / Z, and a text box whose
+     * messages scroll across the LEDs.
+     * "start MicrobitHub" adds these by itself when the program adds no cards.
+     */
+    //% block="add basic micro:bit cards"
+    //% group="Setup" weight=95
+    export function addBasicCards(): void {
+        const h = theHub()
+        watchSensor(h.addCard("A", DIGITAL_IN, "Button A"), HubSensor.ButtonA)
+        watchSensor(h.addCard("B", DIGITAL_IN, "Button B"), HubSensor.ButtonB)
+        watchSensor(h.addCard("LOGO", DIGITAL_IN, "Logo touch"), HubSensor.LogoTouch)
+        addInput(HubInputKind.Analog, "P0", HubPin.P0, "Pin P0")
+        addInput(HubInputKind.Analog, "P1", HubPin.P1, "Pin P1")
+        addInput(HubInputKind.Analog, "P2", HubPin.P2, "Pin P2")
+        addSensor("TEMP", HubSensor.Temperature, "Temperature °C")
+        addSensor("LIGHT", HubSensor.LightLevel, "Light level")
+        addSensor("ACC_X", HubSensor.AccelX, "Tilt X (mg)")
+        addSensor("ACC_Y", HubSensor.AccelY, "Tilt Y (mg)")
+        addSensor("ACC_Z", HubSensor.AccelZ, "Tilt Z (mg)")
+        addText("LEDS", HubTextDirection.FromDashboard, "Show on LEDs")
+        onTextReceived("LEDS", function (text: string) {
+            basic.showString(text)
+        })
     }
 
     /** Add a gauge card (a number shown as a bar). Set it with "set card value". */

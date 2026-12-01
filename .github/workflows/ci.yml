@@ -108,23 +108,31 @@ jobs:
         run: |
           set -o pipefail
           pxt build 2>&1 | tee pxt-output.txt
-      - name: Build the example project against this checkout
-        # firmware/examples/robot imports the extension from GitHub for users;
-        # here it is pointed at the local folder so the example is checked
+      - name: Build the example projects against this checkout
+        # firmware/examples/* import the extension from GitHub for users;
+        # here they are pointed at the local folder so each example is checked
         # against the extension code in this commit.
-        working-directory: firmware/examples/robot
+        working-directory: firmware/examples
         run: |
           set -o pipefail
-          python3 - <<'PY'
+          for dir in */; do
+            dir="${dir%/}"
+            echo "::group::example $dir"
+            (
+              cd "$dir"
+              python3 - <<'PY'
           import json, pathlib
           p = pathlib.Path("pxt.json")
           cfg = json.loads(p.read_text())
           cfg["dependencies"]["microbithub"] = "file:../../makecode"
           p.write_text(json.dumps(cfg, indent=4))
           PY
-          pxt target microbit
-          pxt install
-          pxt build 2>&1 | tee ../../makecode/pxt-example-output.txt
+              pxt target microbit
+              pxt install
+              pxt build 2>&1 | tee -a ../../makecode/pxt-example-output.txt
+            )
+            echo "::endgroup::"
+          done
       - name: Show build errors as annotations
         if: failure()
         run: |
