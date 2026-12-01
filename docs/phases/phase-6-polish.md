@@ -49,6 +49,9 @@ Protocol: the PC sends `MAP:<id>,<port>` (with checksum); the micro:bit answers
 sends `PIN:<id>,<port>` for every wired card, before `SYNCED`. Nine new conformance
 scenarios cover the rules; the simulator and the firmware logic run the same file.
 
+Example program: [`firmware/examples/robot`](../../firmware/examples/robot/README.md), a commented robot
+using every card type (CI compiles it against the extension in the same commit).
+
 ## Driving safety
 
 - Driving only touches its target while there is input. Back at the centre it sends 0

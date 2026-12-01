@@ -26,6 +26,9 @@ be used together on the micro:bit.
 
 ## Example
 
+A complete, commented robot program is in `firmware/examples/robot` of the
+MicrobitHub repository. In short:
+
 ```blocks
 microbithub.addMotor(HubMotor.M1, "Left wheel")
 microbithub.addMotor(HubMotor.M2, "Right wheel")

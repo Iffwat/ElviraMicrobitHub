@@ -1,0 +1,17 @@
+{
+    "name": "MicrobitHub example robot",
+    "description": "A commented example robot program for the MicrobitHub dashboard (micro:bit V2 + Motion:bit).",
+    "dependencies": {
+        "core": "*",
+        "bluetooth": "*",
+        "microbithub": "github:Iffwat/ElviraMicrobitHub/firmware/makecode#phase6"
+    },
+    "files": [
+        "README.md",
+        "main.ts"
+    ],
+    "supportedTargets": [
+        "microbit"
+    ],
+    "preferredEditor": "blocksprj"
+}
