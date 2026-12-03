@@ -139,7 +139,7 @@ def test_connect_and_drive_over_usb(qapp, run, rig):
         bar.connect_button.click()  # Disconnect: motors to 0 first, then close
         await wait_until(lambda: window.session.state is SessionState.DISCONNECTED)
         assert rig.ports[0].sim.cards["M1"].value == 0
-        assert rig.ports[0].closed
+        await wait_until(lambda: rig.ports[0].closed)  # closes just after the state change
         assert bar.device_box.isEnabled()
         window.close()
 
