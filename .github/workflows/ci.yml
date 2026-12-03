@@ -81,8 +81,8 @@ jobs:
       run:
         working-directory: firmware/host
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
       - run: npm install --no-audit --no-fund
@@ -97,8 +97,8 @@ jobs:
       run:
         working-directory: firmware/makecode
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
       - run: npm install -g pxt
@@ -143,7 +143,7 @@ jobs:
       - name: Upload firmware .hex
         # The demo robot (test.ts) built for micro:bit V2: drag it onto the
         # MICROBIT drive, then run python -m microbithub.devtools.hwcheck.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: microbithub-firmware-${{ github.sha }}
           path: firmware/makecode/built/*.hex
