@@ -52,6 +52,12 @@ The cloud adapter should subscribe to core session signals and convert them into
 
 ### Stage 1 — Cloud package foundation
 
+**Status:** implemented (`config.py`, `telemetry.py`); not connected to the GUI yet.
+
+- Only numeric values of explicitly selected cards are included. Text cards and labels never are.
+- The endpoint must be HTTPS. `enabled` needs an endpoint and a device ID.
+- The token is never saved with the settings. For now it is read from `MICROBITHUB_CLOUD_TOKEN`; storing it in Windows Credential Manager is planned for Stage 3, when tokens are issued.
+
 - Add the `microbithub.cloud` package.
 - Add configuration for endpoint, device identifier, opt-in state, and credentials.
 - Keep cloud integration disabled by default.
